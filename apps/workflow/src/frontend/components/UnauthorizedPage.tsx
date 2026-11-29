@@ -23,16 +23,17 @@ export function UnauthorizedPage({
   actionLabel = "ログインへ",
 }: UnauthorizedPageProps = {}) {
   return (
-    <Card className="w-full max-w-md">
+    <Card className="w-full max-w-md shadow-sm sm:[--card-spacing:--spacing(6)]">
       <CardHeader>
         <CardTitle>
-          <h1>{title}</h1>
+          <h1 className="text-2xl font-semibold">{title}</h1>
         </CardTitle>
         <CardDescription>{description}</CardDescription>
       </CardHeader>
       <CardFooter>
         <Button
           render={<Link to={signInTo} />}
+          className="min-h-11"
           nativeButton={false}
           role="link"
         >

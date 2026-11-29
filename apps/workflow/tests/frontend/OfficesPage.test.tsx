@@ -3,7 +3,14 @@
 import { BootstrapProvider } from "@gasboost/bootstrap/react";
 import { AppsScriptRpcError } from "@gasboost/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
@@ -49,6 +56,16 @@ afterEach(() => {
   queryClient.clear();
 });
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, resolve, reject };
+}
+
 function renderApp(entry: string = routes.offices) {
   const user = userEvent.setup();
   render(
@@ -81,7 +98,13 @@ describe("拠点管理画面", () => {
     });
 
     const user = renderApp(routes.home);
-    await user.click(screen.getByRole("link", { name: "拠点管理" }));
+    const navigation = within(screen.getByRole("navigation"));
+    await user.click(navigation.getByRole("link", { name: "拠点管理" }));
+    expect(
+      navigation
+        .getByRole("link", { name: "拠点管理" })
+        .getAttribute("aria-current"),
+    ).toBe("page");
     await screen.findByText("登録済みの拠点はありません。");
 
     await user.click(screen.getByRole("button", { name: "新設する" }));
@@ -92,6 +115,7 @@ describe("拠点管理画面", () => {
     await user.type(name, " 本社 ");
     await user.click(screen.getByRole("button", { name: "新設する" }));
     expect(api.createOffice).toHaveBeenCalledWith({ name: "本社" });
+    await screen.findByText("拠点を新設しました。");
     const active = await screen.findByRole("row", { name: /本社 有効/ });
 
     await user.click(within(active).getByRole("button", { name: "名称変更" }));
@@ -102,12 +126,16 @@ describe("拠点管理画面", () => {
       id: "office-1",
       name: "新本社",
     });
+    await screen.findByText("拠点名を変更しました。");
     const renamed = await screen.findByRole("row", { name: /新本社 有効/ });
 
     await user.click(within(renamed).getByRole("button", { name: "廃止" }));
     expect(api.retireOffice).not.toHaveBeenCalled();
-    await user.click(within(renamed).getByRole("button", { name: "廃止する" }));
+    const dialog = screen.getByRole("alertdialog");
+    expect(dialog.textContent).toContain("新本社");
+    await user.click(within(dialog).getByRole("button", { name: "廃止する" }));
     expect(api.retireOffice).toHaveBeenCalledWith({ id: "office-1" });
+    await screen.findByText("拠点を廃止しました。");
     const retired = await screen.findByRole("row", { name: /新本社 廃止/ });
     expect(within(retired).queryByRole("button", { name: "廃止" })).toBeNull();
   });
@@ -116,6 +144,7 @@ describe("拠点管理画面", () => {
     auth.user.data.permissions = [];
     renderApp();
     await screen.findByRole("heading", { name: "アクセス権限がありません" });
+    expect(screen.queryByRole("link", { name: "拠点管理" })).toBeNull();
     expect(api.listOffices).not.toHaveBeenCalled();
   });
 
@@ -136,10 +165,94 @@ describe("拠点管理画面", () => {
     const active = await screen.findByRole("row", { name: /本社 有効/ });
 
     await user.click(within(active).getByRole("button", { name: "廃止" }));
-    await user.click(within(active).getByRole("button", { name: "廃止する" }));
+    const dialog = screen.getByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "廃止する" }));
     expect((await screen.findByRole("alert")).textContent).toContain(
       "拠点が見つかりませんでした。",
     );
+    await user.click(
+      within(dialog).getByRole("button", { name: "キャンセル" }),
+    );
     expect(screen.getByRole("row", { name: /本社 有効/ })).toBe(active);
+  });
+
+  it("保存の成功と一覧の更新中・更新失敗を区別する", async () => {
+    const firstList = deferred<AppType["listOffices"]["result"]>();
+    const create = deferred<{ id: string }>();
+    const refresh = deferred<AppType["listOffices"]["result"]>();
+    const existing = {
+      id: "office-1",
+      name: "本社",
+      status: "active",
+    } as const;
+    api.listOffices
+      .mockReturnValueOnce(firstList.promise)
+      .mockReturnValueOnce(refresh.promise)
+      .mockResolvedValue([
+        existing,
+        { id: "office-2", name: "支店", status: "active" },
+      ]);
+    api.createOffice.mockReturnValue(create.promise);
+
+    const user = renderApp();
+    await screen.findByText("拠点を読み込み中…");
+    await act(async () => firstList.resolve([existing]));
+    await screen.findByRole("row", { name: /本社 有効/ });
+
+    await user.type(screen.getByRole("textbox", { name: "拠点名" }), "支店");
+    await user.click(screen.getByRole("button", { name: "新設する" }));
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "保存中…" })
+        .disabled,
+    ).toBe(true);
+
+    await act(async () => create.resolve({ id: "office-2" }));
+    await screen.findByText("拠点を新設しました。");
+    await screen.findByText("拠点一覧を更新中…");
+    expect(screen.getByRole("row", { name: /本社 有効/ })).toBeTruthy();
+
+    await act(async () => refresh.reject(new Error("connection")));
+    await screen.findByText("拠点一覧を取得できませんでした。");
+    expect(screen.getByText("拠点を新設しました。")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "再読み込み" }));
+    await screen.findByRole("row", { name: /支店 有効/ });
+    expect(api.createOffice).toHaveBeenCalledTimes(1);
+  });
+
+  it("廃止処理中のダイアログを維持し、重複操作を防ぐ", async () => {
+    const retirement = deferred<void>();
+    const office = { id: "office-1", name: "本社", status: "active" } as const;
+    api.listOffices
+      .mockResolvedValueOnce([office])
+      .mockResolvedValue([{ ...office, status: "retired" }]);
+    api.retireOffice.mockReturnValue(retirement.promise);
+
+    const user = renderApp();
+    const row = await screen.findByRole("row", { name: /本社 有効/ });
+    const trigger = within(row).getByRole("button", { name: "廃止" });
+    await user.click(trigger);
+    const dialog = screen.getByRole("alertdialog");
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(dialog).getByRole("button", { name: "キャンセル" }),
+      ),
+    );
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(api.retireOffice).not.toHaveBeenCalled();
+
+    await user.click(trigger);
+    await user.click(screen.getByRole("button", { name: "廃止する" }));
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "廃止中…" })
+        .disabled,
+    ).toBe(true);
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+    expect(api.retireOffice).toHaveBeenCalledTimes(1);
+
+    await act(async () => retirement.resolve());
+    await screen.findByRole("row", { name: /本社 廃止/ });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 });
