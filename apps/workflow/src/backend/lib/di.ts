@@ -6,7 +6,15 @@ import {
   RenameOffice,
   RetireOffice,
 } from "../application/offices";
+import {
+  CreatePosition,
+  ListPositions,
+  type PositionRepository,
+  RenamePosition,
+  RetirePosition,
+} from "../application/positions";
 import { SheetOfficeRepository } from "../infrastructure/SheetOfficeRepository";
+import { SheetPositionRepository } from "../infrastructure/SheetPositionRepository";
 import { type DB, db } from "./db";
 
 type Dependencies = {
@@ -16,6 +24,11 @@ type Dependencies = {
   createOffice: CreateOffice;
   renameOffice: RenameOffice;
   retireOffice: RetireOffice;
+  positionRepository: PositionRepository;
+  listPositions: ListPositions;
+  createPosition: CreatePosition;
+  renamePosition: RenamePosition;
+  retirePosition: RetirePosition;
 };
 
 export const container = createContainer<Dependencies>({
@@ -41,6 +54,29 @@ container.register({
   retireOffice: asFunction(
     ({ officeRepository, db }: Dependencies) =>
       new RetireOffice(officeRepository, (work) => db.transaction(work)),
+  ).singleton(),
+  positionRepository: asFunction(
+    ({ db }: Dependencies) => new SheetPositionRepository(db),
+  ).singleton(),
+  listPositions: asFunction(
+    ({ positionRepository }: Dependencies) =>
+      new ListPositions(positionRepository),
+  ).singleton(),
+  createPosition: asFunction(
+    ({ positionRepository, db }: Dependencies) =>
+      new CreatePosition(
+        positionRepository,
+        () => Utilities.getUuid(),
+        (work) => db.transaction(work),
+      ),
+  ).singleton(),
+  renamePosition: asFunction(
+    ({ positionRepository, db }: Dependencies) =>
+      new RenamePosition(positionRepository, (work) => db.transaction(work)),
+  ).singleton(),
+  retirePosition: asFunction(
+    ({ positionRepository, db }: Dependencies) =>
+      new RetirePosition(positionRepository, (work) => db.transaction(work)),
   ).singleton(),
 });
 

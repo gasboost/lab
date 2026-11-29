@@ -1,6 +1,7 @@
 export const routes = {
   home: "/",
   offices: "/offices",
+  positions: "/positions",
   auth: {
     signIn: "/sign-in",
     signUp: "/sign-up",

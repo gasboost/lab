@@ -1,6 +1,7 @@
 import { SheetGateway, SheetTable } from "@gasboost/sheetorm";
 import { authorizationTables, authTables } from "../../shared/tables";
 import { officeTable } from "../infrastructure/officeTable";
+import { positionTable } from "../infrastructure/positionTable";
 
 function resolveSpreadsheetId(): string {
   const configured = PropertiesService.getScriptProperties().getProperty(
@@ -11,6 +12,7 @@ function resolveSpreadsheetId(): string {
   return id;
 }
 export const spreadsheetId = resolveSpreadsheetId();
+
 export const sheetTables = [
   new SheetTable({ ...authTables.user, dbId: spreadsheetId }),
   new SheetTable({ ...authTables.account, dbId: spreadsheetId }),
@@ -18,6 +20,7 @@ export const sheetTables = [
   new SheetTable({ ...authorizationTables.role, dbId: spreadsheetId }),
   new SheetTable({ ...authorizationTables.permission, dbId: spreadsheetId }),
   new SheetTable({ ...officeTable, dbId: spreadsheetId }),
+  new SheetTable({ ...positionTable, dbId: spreadsheetId }),
 ] as const;
 
 // biome-ignore lint/style/noNonNullAssertion: Sheets API is enabled in appsscript.json.

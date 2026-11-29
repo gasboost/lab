@@ -7,6 +7,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 import { viteSingleFile } from "vite-plugin-singlefile";
 import { officeTable } from "./src/backend/infrastructure/officeTable";
+import { positionTable } from "./src/backend/infrastructure/positionTable";
 import { tables } from "./src/shared/tables";
 
 export default defineConfig(async ({ command }) => {
@@ -19,7 +20,10 @@ export default defineConfig(async ({ command }) => {
       override: true,
       database: {
         local: Object.fromEntries(
-          [...tables, officeTable].map((table) => [table.name, []]),
+          [...tables, officeTable, positionTable].map((table) => [
+            table.name,
+            [],
+          ]),
         ),
       },
     },
