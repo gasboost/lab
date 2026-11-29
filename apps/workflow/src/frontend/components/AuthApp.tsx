@@ -1,5 +1,6 @@
 import { useBootstrap } from "@gasboost/bootstrap/react";
-import { useState } from "react";
+import { Building2, ChevronRight, CircleUserRound } from "lucide-react";
+import type { ReactNode } from "react";
 import {
   Link,
   Navigate,
@@ -8,24 +9,24 @@ import {
   Routes,
   useNavigate,
 } from "react-router-dom";
-import { Button } from "@/components/ui/button";
 import { officeManagement, policy } from "../../shared/policy";
 import { routes } from "../../shared/routes";
 import { AuthProvider, useAuth } from "../contexts/AuthContext";
 import { OfficesPage } from "../features/offices/OfficesPage";
+import { AccessLayout, AppLayout } from "./AppLayout";
 import { AppsScriptSignInPage } from "./AppsScriptSignInPage";
 import { BootstrapPage } from "./BootstrapPage";
 import { ForbiddenPage } from "./ForbiddenPage";
 import { AuthGuard, BootstrapGuard, PermissionGuard } from "./Guard";
+import { Button } from "./ui/button";
+import { Card, CardHeader, CardTitle } from "./ui/card";
 
-export function AuthApp({
-  sessionEffects,
-}: {
-  sessionEffects?: import("react").ReactNode;
-}) {
+export function AuthApp({ sessionEffects }: { sessionEffects?: ReactNode }) {
   return (
     <Routes>
-      <Route path={routes.system.bootstrap} element={<BootstrapRoute />} />
+      <Route element={<AccessLayout />}>
+        <Route path={routes.system.bootstrap} element={<BootstrapRoute />} />
+      </Route>
       <Route element={<BootstrapGuard />}>
         <Route
           element={
@@ -35,13 +36,25 @@ export function AuthApp({
             </AuthProvider>
           }
         >
-          <Route path={routes.auth.signIn} element={<AppsScriptSignInPage />} />
+          <Route element={<AccessLayout />}>
+            <Route
+              path={routes.auth.signIn}
+              element={<AppsScriptSignInPage />}
+            />
+          </Route>
           <Route element={<AuthGuard />}>
-            <Route path={routes.home} element={<Account />} />
-            <Route element={<PermissionGuard requirement={officeManagement} />}>
-              <Route path={routes.offices} element={<OfficesPage />} />
+            <Route element={<AppLayout />}>
+              <Route path={routes.home} element={<Account />} />
+              <Route
+                element={<PermissionGuard requirement={officeManagement} />}
+              >
+                <Route path={routes.offices} element={<OfficesPage />} />
+              </Route>
+              <Route
+                path={routes.system.forbidden}
+                element={<ForbiddenPage />}
+              />
             </Route>
-            <Route path={routes.system.forbidden} element={<ForbiddenPage />} />
           </Route>
           <Route path="*" element={<Navigate to={routes.home} replace />} />
         </Route>
@@ -51,32 +64,52 @@ export function AuthApp({
 }
 
 function Account() {
-  const { user, signOut, isLoading } = useAuth();
-  const [failed, setFailed] = useState(false);
+  const { user } = useAuth();
   return (
-    <main className="space-y-4 p-6">
-      <h1>GAS BOOST</h1>
-      <p>{user?.name}</p>
-      {user && policy.can(user.data.permissions, officeManagement) && (
-        <p>
-          <Link className="underline underline-offset-4" to={routes.offices}>
-            拠点管理
-          </Link>
-        </p>
-      )}
-      {failed && (
-        <p role="alert">ログアウトできませんでした。再試行してください。</p>
-      )}
-      <Button
-        disabled={isLoading}
-        onClick={() => {
-          setFailed(false);
-          void signOut().catch(() => setFailed(true));
-        }}
-      >
-        ログアウト
-      </Button>
-    </main>
+    <div className="space-y-6">
+      <h1 className="text-3xl font-semibold tracking-tight">ホーム</h1>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Card>
+          <CardHeader className="gap-3 sm:[--card-spacing:--spacing(5)]">
+            <span className="grid size-10 place-items-center rounded-lg bg-muted text-muted-foreground">
+              <CircleUserRound className="size-5" aria-hidden="true" />
+            </span>
+            <div>
+              <CardTitle>
+                <h2>ログイン中のアカウント</h2>
+              </CardTitle>
+              <p className="mt-1 break-all text-sm text-muted-foreground">
+                {user?.name}
+              </p>
+            </div>
+          </CardHeader>
+        </Card>
+        {user && policy.can(user.data.permissions, officeManagement) && (
+          <Card>
+            <CardHeader className="gap-3 sm:[--card-spacing:--spacing(5)]">
+              <span className="grid size-10 place-items-center rounded-lg bg-accent text-accent-foreground">
+                <Building2 className="size-5" aria-hidden="true" />
+              </span>
+              <CardTitle>
+                <h2>拠点管理</h2>
+              </CardTitle>
+              <p className="text-sm text-muted-foreground">
+                拠点の新設、名称変更、廃止ができます。
+              </p>
+              <Button
+                variant="outline"
+                className="mt-1 min-h-11 justify-self-start"
+                render={<Link to={routes.offices} />}
+                nativeButton={false}
+              >
+                拠点一覧を開く
+                <ChevronRight aria-hidden="true" />
+              </Button>
+            </CardHeader>
+          </Card>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -93,5 +126,11 @@ function BootstrapRoute() {
 
 function SessionRoutes() {
   const { isSessionRestoreFailed } = useAuth();
-  return isSessionRestoreFailed ? <AppsScriptSignInPage /> : <Outlet />;
+  return isSessionRestoreFailed ? (
+    <AccessLayout>
+      <AppsScriptSignInPage />
+    </AccessLayout>
+  ) : (
+    <Outlet />
+  );
 }

@@ -13,6 +13,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Spinner } from "@/components/ui/spinner";
 import { client } from "../lib/auth-rpc";
 
 function getBootstrapErrorMessage(error: unknown): string {
@@ -72,9 +73,11 @@ export function BootstrapPage({ onInitialized }: BootstrapPageProps) {
 
   if (initialized || initialize.isSuccess) {
     return (
-      <Card className="w-full max-w-md">
+      <Card className="w-full max-w-md shadow-sm sm:[--card-spacing:--spacing(6)]">
         <CardHeader>
-          <CardTitle>初期設定が完了しています</CardTitle>
+          <CardTitle>
+            <h1 className="text-2xl font-semibold">初期設定が完了しています</h1>
+          </CardTitle>
           <CardDescription>
             アプリケーションは利用可能な状態です。
           </CardDescription>
@@ -93,9 +96,11 @@ export function BootstrapPage({ onInitialized }: BootstrapPageProps) {
   }
 
   return (
-    <Card className="w-full max-w-md">
+    <Card className="w-full max-w-md shadow-sm sm:[--card-spacing:--spacing(6)]">
       <CardHeader>
-        <CardTitle>アプリケーションの初期設定</CardTitle>
+        <CardTitle>
+          <h1 className="text-2xl font-semibold">アプリケーションの初期設定</h1>
+        </CardTitle>
         <CardDescription>
           初期管理者の登録とデータベースの初期化を行います。
         </CardDescription>
@@ -108,7 +113,7 @@ export function BootstrapPage({ onInitialized }: BootstrapPageProps) {
             以下のボタンから初期設定を開始してください。
           </p>
         ) : (
-          <Alert>
+          <Alert role="status">
             <AlertTitle>メールをご確認ください</AlertTitle>
             <AlertDescription>
               デプロイ実行者に初期設定リンクを送信しています。
@@ -125,17 +130,21 @@ export function BootstrapPage({ onInitialized }: BootstrapPageProps) {
             </AlertDescription>
           </Alert>
         )}
+        <p role="status" className="sr-only">
+          {initialize.isPending ? "初期設定中…" : ""}
+        </p>
       </CardContent>
 
       {token && (
         <CardFooter>
           <Button
-            className="w-full"
+            className="min-h-11 w-full"
             disabled={initialize.isPending}
             onClick={() => initialize.mutate(token)}
           >
+            {initialize.isPending && <Spinner />}
             {initialize.isPending
-              ? "初期設定中..."
+              ? "初期設定中…"
               : initialize.isError
                 ? "再試行"
                 : "初期設定を開始"}

@@ -4,6 +4,9 @@ import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { policy } from "../../shared/policy";
 import { routes } from "../../shared/routes";
 import { useAuth } from "../contexts/AuthContext";
+import { AccessLayout } from "./AppLayout";
+import { Card, CardHeader } from "./ui/card";
+import { Spinner } from "./ui/spinner";
 
 export function BootstrapGuard() {
   const { initialized } = useBootstrap();
@@ -20,7 +23,20 @@ export function BootstrapGuard() {
 export function AuthGuard() {
   const { user, isLoading, isSessionRestoreFailed } = useAuth();
 
-  if (isLoading || isSessionRestoreFailed) return null;
+  if (isSessionRestoreFailed) return null;
+  if (!user && isLoading) {
+    return (
+      <AccessLayout>
+        <Card className="w-full max-w-md">
+          <CardHeader>
+            <p role="status" className="flex items-center gap-2">
+              <Spinner /> 認証を確認しています…
+            </p>
+          </CardHeader>
+        </Card>
+      </AccessLayout>
+    );
+  }
   if (!user) return <Navigate to={routes.auth.signIn} replace />;
 
   return <Outlet />;
@@ -31,9 +47,9 @@ type PermissionGuardProps = {
 };
 
 export function PermissionGuard({ requirement }: PermissionGuardProps) {
-  const { user, isLoading, isSessionRestoreFailed } = useAuth();
+  const { user, isSessionRestoreFailed } = useAuth();
 
-  if (isLoading || isSessionRestoreFailed) return null;
+  if (isSessionRestoreFailed) return null;
   if (!user) return <Navigate to={routes.auth.signIn} replace />;
 
   if (!policy.can(user.data.permissions, requirement)) {
