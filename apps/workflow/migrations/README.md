@@ -2,7 +2,21 @@
 
 `apps/workflow` でコマンドを実行します。移行元の定義は `src/shared/tables.ts` です。`pnpm exec gasboost migrate generate` で差分を生成し、生成されたファイルは strict JSON の構文を保ったまま Git に保存します。
 
-## 役職管理を導入する環境
+## demo 環境のデプロイ
+
+demo の既存6テーブルは `0001` の baseline 登録済みです。`0002` は `positions` を追加します。マージ前にローカル ADC で次の読み取りコマンドを実行し、`Applied: 0001` と `Pending: 0002` を確認します。
+
+```sh
+pnpm exec gasboost migrate status --spreadsheet-id "$SPREADSHEET_ID"
+```
+
+デプロイ前に対象スプレッドシートをバックアップし、アプリと手動操作による書き込みを停止します。対象スプレッドシートの移行は単一の実行プロセスで行います。
+
+CI が成功した最新の `main` を、GitHub Actions の既存の `demo` 環境へデプロイします。CD は `GCP_WORKLOAD_IDENTITY_PROVIDER` と `GCP_SERVICE_ACCOUNT` で Workload Identity Federation（WIF）による ADC を取得し、Node.js 24 で `SPREADSHEET_ID` を明示して `migrate apply` を実行します。適用成功後は Node.js 20 に切り替え、既存の clasp 認証、ソースの push、デプロイを実行します。適用に失敗した場合、以降の処理は停止します。
+
+初回 CD では WIF 認証と `0002` の適用、`positions` シートと履歴の作成、clasp デプロイ、既存機能と役職管理の動作を確認します。WIF の実接続はこの初回 CD で検証します。失敗時はログと `migrate status` で原因と適用状態を確認してから CD を再実行します。
+
+## demo 以外の環境での手動移行
 
 Google Sheets API を有効にした環境で Application Default Credentials（ADC）を設定し、対象のスプレッドシート ID を `SPREADSHEET_ID` に指定します。ADC の設定方法は [ライブラリの手順](https://github.com/gasboost/dev/tree/main/packages/migration#authentication-and-environments) を参照してください。
 
