@@ -1,5 +1,7 @@
 import { createAuthorizationTables, createAuthTables } from "@gasboost/auth";
+import { employeeTable } from "../backend/infrastructure/employeeTable.ts";
 import { officeTable } from "../backend/infrastructure/officeTable.ts";
+import { organizationTable } from "../backend/infrastructure/organizationTable.ts";
 import { positionTable } from "../backend/infrastructure/positionTable.ts";
 
 export const authTables = createAuthTables();
@@ -12,4 +14,6 @@ export const tables = [
   authorizationTables.permission,
   officeTable,
   positionTable,
+  organizationTable,
+  employeeTable,
 ] as const;

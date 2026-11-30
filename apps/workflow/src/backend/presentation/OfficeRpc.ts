@@ -34,7 +34,7 @@ export function createOffice(
   return context.state
     .get("container")
     .resolve("createOffice")
-    .execute(parsed.data);
+    .execute(parsed.data, context.state.get("session").userId);
 }
 
 export function renameOffice(
@@ -47,7 +47,7 @@ export function renameOffice(
   const renamed = context.state
     .get("container")
     .resolve("renameOffice")
-    .execute(parsed.data);
+    .execute(parsed.data, context.state.get("session").userId);
   if (!renamed) throw new AppsScriptError(notFound);
   return null;
 }
@@ -62,7 +62,7 @@ export function retireOffice(
   const retired = context.state
     .get("container")
     .resolve("retireOffice")
-    .execute(parsed.data);
+    .execute(parsed.data, context.state.get("session").userId);
   if (!retired) throw new AppsScriptError(notFound);
   return null;
 }
