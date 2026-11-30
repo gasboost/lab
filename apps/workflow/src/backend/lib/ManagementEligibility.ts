@@ -14,7 +14,7 @@ export class ManagementEligibility {
 
   async resolve(userId: string) {
     const [employee] = this.employees.find({ userId });
-    if (employee?.status === "active") return employee.id;
+    if (employee?.status === "active") return true;
     if (!employee) {
       const administratorId =
         PropertiesService.getScriptProperties().getProperty(
@@ -23,12 +23,12 @@ export class ManagementEligibility {
       if (administratorId === null) {
         // Older installations only have Bootstrap's reserved role assignment.
         const ids = new Set(this.findLegacyAdministratorIds());
-        if (ids.size === 1 && ids.has(userId)) return null;
+        if (ids.size === 1 && ids.has(userId)) return false;
       } else if (
         administratorId === userId &&
         (await this.findRoles(userId)).includes(bootstrapAdministratorRole)
       ) {
-        return null;
+        return false;
       }
     }
     throw new AuthError({

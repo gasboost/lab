@@ -10,24 +10,24 @@ export class SheetOrganizationRepository implements OrganizationRepository {
     const query = this.db.query(organizationTable.name);
     if (id !== undefined) query.and("id", "=", [id]);
     return this.db.find(query).map((record) => {
-      const { id, name, type, parentId, managerId, status } =
+      const { id, name, type, parentId, managerUserId, status } =
         organizationTable.schema.parse(record);
       return new Organization(
         id,
         name,
         type,
         parentId || null,
-        managerId,
+        managerUserId,
         status,
       );
     });
   }
 
-  save({ id, name, type, parentId, managerId, status }: Organization) {
+  save({ id, name, type, parentId, managerUserId, status }: Organization) {
     this.db
       .table(organizationTable.name)
       .upsert([
-        { id, name, type, parentId: parentId ?? "", managerId, status },
+        { id, name, type, parentId: parentId ?? "", managerUserId, status },
       ]);
   }
 }

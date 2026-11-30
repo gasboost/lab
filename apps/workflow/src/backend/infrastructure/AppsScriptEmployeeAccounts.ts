@@ -8,41 +8,20 @@ import { StaffingError } from "../application/Staffing";
 
 export class AppsScriptEmployeeAccounts implements EmployeeAccounts {
   constructor(
-    private readonly register: AppsScriptAuth["registration"]["appsScript"],
+    private readonly registerAccount: AppsScriptAuth["registration"]["appsScript"],
     private readonly repository: AppsScriptAuthRepository,
   ) {}
-  async resolve({ name, email }: { name: string; email: string }) {
-    let account = await this.repository.account.findByIdentity(
+  async find(email: string) {
+    const account = await this.repository.account.findByIdentity(
       authPattern.appsScript,
       email,
     );
-    if (!account) {
-      try {
-        await this.register({ name, email });
-      } catch (error) {
-        // A concurrent registration may already have created this identity.
-        account = await this.repository.account.findByIdentity(
-          authPattern.appsScript,
-          email,
-        );
-        if (!account) {
-          throw new StaffingError(
-            "EMPLOYEE_ACCOUNT_REGISTRATION_FAILED",
-            "Google アカウントの登録に失敗しました。入力内容を確認して再試行してください。",
-            { cause: error },
-          );
-        }
-      }
-      account ??= await this.repository.account.findByIdentity(
-        authPattern.appsScript,
-        email,
-      );
-    }
+    if (!account) return null;
 
-    const user = account && (await this.repository.user.find(account.userId));
+    const user = await this.repository.user.find(account.userId);
     const verified = user?.accounts.some(
       ({ id, userId, identity }) =>
-        id === account?.id &&
+        id === account.id &&
         userId === user.id &&
         identity.providerName === authPattern.appsScript &&
         identity.accountId === email,
@@ -54,5 +33,23 @@ export class AppsScriptEmployeeAccounts implements EmployeeAccounts {
       );
     }
     return user.id;
+  }
+
+  async provision({ name, email }: { name: string; email: string }) {
+    let registrationError: unknown;
+    try {
+      await this.registerAccount({ name, email });
+    } catch (error) {
+      // A concurrent registration may already have created this identity.
+      registrationError = error;
+    }
+
+    const userId = await this.find(email);
+    if (userId !== null) return userId;
+    throw new StaffingError(
+      "EMPLOYEE_ACCOUNT_REGISTRATION_FAILED",
+      "Google アカウントの登録に失敗しました。入力内容を確認して再試行してください。",
+      { cause: registrationError },
+    );
   }
 }

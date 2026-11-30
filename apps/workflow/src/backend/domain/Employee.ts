@@ -12,7 +12,6 @@ export type EmployeeAssignment = {
 
 export class Employee {
   constructor(
-    readonly id: string,
     readonly userId: string,
     private details: EmployeeDetails,
     private assignment: EmployeeAssignment,

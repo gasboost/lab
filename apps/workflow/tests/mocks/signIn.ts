@@ -15,13 +15,13 @@ import { bootstrapAdministratorIdProperty } from "../../src/backend/lib/Manageme
 import app from "../../src/backend/main";
 
 const sessions: string[] = [];
-const fixtureEmployeeIds: string[] = [];
+const fixtureEmployeeUserIds: string[] = [];
 const fixtureAdministrators: string[] = [];
 
 afterEach(async () => {
   await Promise.all(sessions.splice(0).map((id) => auth.signOut.execute(id)));
-  if (fixtureEmployeeIds.length)
-    db.table(employeeTable.name).delete(fixtureEmployeeIds.splice(0));
+  if (fixtureEmployeeUserIds.length)
+    db.table(employeeTable.name).delete(fixtureEmployeeUserIds.splice(0));
   await Promise.all(
     fixtureAdministrators
       .splice(0)
@@ -101,12 +101,10 @@ export async function signIn(role?: "bootstrap" | "総務担当者") {
     });
     if (role) await authorization.role.assign(user.id, role);
     // Existing master tests need an authenticated actor independent of the records they manage.
-    const id = Utilities.getUuid();
     container.resolve("employeeRepository").save(
       new Employee(
-        id,
         user.id,
-        { employeeNumber: id, name: "テスト利用者", email },
+        { employeeNumber: user.id, name: "テスト利用者", email },
         {
           organizationId: Utilities.getUuid(),
           officeId: Utilities.getUuid(),
@@ -114,7 +112,7 @@ export async function signIn(role?: "bootstrap" | "総務担当者") {
         },
       ),
     );
-    fixtureEmployeeIds.push(id);
+    fixtureEmployeeUserIds.push(user.id);
   }
   const result = await signInExisting(email);
   if (role === "bootstrap") fixtureAdministrators.push(result.userId);

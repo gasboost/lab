@@ -1,12 +1,19 @@
-import { type AppsScriptContext, AppsScriptError } from "@gasboost/app";
-import type { AuthState } from "@gasboost/auth-app";
+import {
+  type AppsScriptContext,
+  AppsScriptError,
+  type AppsScriptMiddleware,
+} from "@gasboost/app";
+import { type AuthState, authorization } from "@gasboost/auth-app";
 import { z } from "zod";
+import { employeeManagement } from "../../shared/policy";
+import { authorization as authorizationService } from "../lib/auth";
 import type { DiState } from "./diMiddleware";
 
 type StaffingState = AuthState & DiState;
 type StaffingContext = AppsScriptContext<StaffingState, StaffingState>;
 
 const idInput = z.object({ id: z.uuid() });
+const userIdInput = z.object({ userId: z.uuid() });
 const name = z.string().trim().min(1, "名称を入力してください。").max(100);
 const employeeNumber = z.string().trim().min(1).max(50);
 const assignment = z.object({
@@ -20,7 +27,7 @@ const employeeInput = assignment.omit({ organizationId: true }).extend({
   email: z.string().trim().toLowerCase().pipe(z.email()),
 });
 const replacements = z
-  .array(z.object({ organizationId: z.uuid(), managerId: z.uuid() }))
+  .array(z.object({ organizationId: z.uuid(), managerUserId: z.uuid() }))
   .default([]);
 const createOrganizationInput = z.object({
   name,
@@ -30,37 +37,55 @@ const createOrganizationInput = z.object({
     z.object({ kind: z.literal("new"), employee: employeeInput }),
     z.object({
       kind: z.literal("existing"),
-      employeeId: z.uuid(),
+      userId: z.uuid(),
       replacements,
     }),
   ]),
 });
 const renameInput = idInput.extend({ name });
-const changeManagerInput = idInput.extend({ managerId: z.uuid() });
+const changeManagerInput = idInput.extend({ managerUserId: z.uuid() });
 const retireOrganizationInput = idInput.extend({
   managerDeparture: z
     .discriminatedUnion("kind", [
       z.object({
         kind: z.literal("transfer"),
-        employeeId: z.uuid(),
+        userId: z.uuid(),
         organizationId: z.uuid(),
         replacements,
       }),
       z.object({
         kind: z.literal("retire"),
-        employeeId: z.uuid(),
+        userId: z.uuid(),
         replacements,
       }),
     ])
     .optional(),
 });
+const employeeAuthorization = authorization(
+  authorizationService,
+  employeeManagement,
+);
+
+export const authorizeManagerDeparture: AppsScriptMiddleware<
+  StaffingState,
+  StaffingState
+> = (context, next) => {
+  if (context.invocation.type === "call") {
+    const parsed = retireOrganizationInput.safeParse(context.invocation.input);
+    if (parsed.success && parsed.data.managerDeparture) {
+      return employeeAuthorization(context, next);
+    }
+  }
+  return next();
+};
+
 const createEmployeeInput = employeeInput.extend({ organizationId: z.uuid() });
-const updateEmployeeInput = idInput.extend({ name, employeeNumber });
-const transferEmployeeInput = idInput.extend({ assignment, replacements });
-const retireEmployeeInput = idInput.extend({ replacements });
+const updateEmployeeInput = userIdInput.extend({ name, employeeNumber });
+const transferEmployeeInput = userIdInput.extend({ assignment, replacements });
+const retireEmployeeInput = userIdInput.extend({ replacements });
 const transferPresidentInput = z.object({
-  outgoingId: z.uuid(),
-  incomingId: z.uuid(),
+  outgoingUserId: z.uuid(),
+  incomingUserId: z.uuid(),
   outgoingPositionId: z.uuid(),
 });
 

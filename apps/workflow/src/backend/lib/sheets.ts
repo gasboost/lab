@@ -1,5 +1,6 @@
 import { SheetGateway, SheetTable } from "@gasboost/sheetorm";
 import type { KeyedTableDefinition } from "@gasboost/table";
+import type { ZodObject } from "zod";
 import { tables } from "../../shared/tables";
 
 function resolveSpreadsheetId(): string {
@@ -17,10 +18,11 @@ type AppSheetTable<T> =
     ? SheetTable<Name, Schema>
     : never;
 
-// Preserve each table name's schema after mapping over the heterogeneous definitions.
+// Definitions already validate their own keys. Widen the constructor input for the map
+// so it does not require every table to share the same primary key.
 export const sheetTables = tables.map(
   (table) =>
-    new SheetTable<typeof table.name, typeof table.schema>({
+    new SheetTable<string, ZodObject>({
       ...table,
       dbId: spreadsheetId,
     }),

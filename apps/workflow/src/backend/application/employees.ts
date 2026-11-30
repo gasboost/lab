@@ -13,11 +13,12 @@ import {
 } from "./Staffing";
 
 export interface EmployeeAccounts {
-  resolve(details: EmployeeDetails): Promise<string>;
+  find(email: string): Promise<string | null>;
+  provision(details: Pick<EmployeeDetails, "name" | "email">): Promise<string>;
 }
 
 export interface EmployeeRepository {
-  find(criteria: { id?: string; userId?: string }): Employee[];
+  find(criteria: { userId?: string }): Employee[];
   save(employee: Employee): void;
 }
 
@@ -35,7 +36,7 @@ export class ListEmployees {
         .find({})
         .map(
           ({
-            id,
+            userId,
             employeeNumber,
             name,
             email,
@@ -44,7 +45,7 @@ export class ListEmployees {
             positionId,
             status,
           }) => ({
-            id,
+            userId,
             employeeNumber,
             name,
             email,
@@ -56,12 +57,12 @@ export class ListEmployees {
         ),
       organizations: this.organizations
         .find({})
-        .map(({ id, name, type, parentId, managerId, status }) => ({
+        .map(({ id, name, type, parentId, managerUserId, status }) => ({
           id,
           name,
           type,
           parentId,
-          managerId,
+          managerUserId,
           status,
         })),
       ...this.staffing.assignmentOptions(),
@@ -75,7 +76,6 @@ export class CreateEmployee {
     private readonly organizations: OrganizationRepository,
     private readonly staffing: Staffing,
     private readonly accounts: EmployeeAccounts,
-    private readonly newId: () => string,
     private readonly transaction: Transaction,
   ) {}
 
@@ -90,20 +90,26 @@ export class CreateEmployee {
       positionId,
     }: EmployeeDetails & EmployeeAssignment,
   ) {
-    const userId = await this.accounts.resolve({ employeeNumber, name, email });
+    let userId = await this.accounts.find(email);
+    if (userId === null) {
+      const [membership] = this.organizations.find({ id: organizationId });
+      this.staffing.validateAssignment({ officeId, positionId }, membership);
+      this.staffing.validateEmployeeNumber(employeeNumber);
+      this.staffing.validatePresident([{ positionId, status: "active" }]);
+      userId = await this.accounts.provision({ name, email });
+    }
+    const employee = new Employee(
+      userId,
+      { employeeNumber, name, email },
+      { organizationId, officeId, positionId },
+    );
     return this.transaction(actorId, () => {
-      const employee = new Employee(
-        this.newId(),
-        userId,
-        { employeeNumber, name, email },
-        { organizationId, officeId, positionId },
-      );
       const [membership] = this.organizations.find({ id: organizationId });
       this.staffing.validateNewEmployee(employee);
       this.staffing.validateAssignment(employee, membership);
       this.staffing.validatePresident([employee]);
       this.employees.save(employee);
-      return { id: employee.id };
+      return { userId };
     });
   }
 }
@@ -118,19 +124,19 @@ export class UpdateEmployee {
   execute(
     actorId: string,
     {
-      id,
+      userId,
       name,
       employeeNumber,
-    }: { id: string; name: string; employeeNumber: string },
+    }: { userId: string; name: string; employeeNumber: string },
   ) {
     return this.transaction(actorId, () => {
-      const [employee] = this.employees.find({ id });
+      const [employee] = this.employees.find({ userId });
       if (!employee)
         throw new StaffingError(
           "EMPLOYEE_NOT_FOUND",
           "社員が見つかりませんでした。",
         );
-      this.staffing.validateEmployeeNumber(employeeNumber, id);
+      this.staffing.validateEmployeeNumber(employeeNumber, userId);
       employee.update({ name, employeeNumber });
       this.employees.save(employee);
       return null;
@@ -149,17 +155,17 @@ export class TransferEmployee {
   execute(
     actorId: string,
     {
-      id,
+      userId,
       assignment,
       replacements,
     }: {
-      id: string;
+      userId: string;
       assignment: EmployeeAssignment;
       replacements: ManagerReplacement[];
     },
   ) {
     return this.transaction(actorId, () => {
-      const [employee] = this.employees.find({ id });
+      const [employee] = this.employees.find({ userId });
       if (employee?.status !== "active")
         throw new StaffingError(
           "INACTIVE_EMPLOYEE",
@@ -187,10 +193,13 @@ export class RetireEmployee {
 
   execute(
     actorId: string,
-    { id, replacements }: { id: string; replacements: ManagerReplacement[] },
+    {
+      userId,
+      replacements,
+    }: { userId: string; replacements: ManagerReplacement[] },
   ) {
     return this.transaction(actorId, () => {
-      const [employee] = this.employees.find({ id });
+      const [employee] = this.employees.find({ userId });
       if (!employee)
         throw new StaffingError(
           "EMPLOYEE_NOT_FOUND",
@@ -217,21 +226,25 @@ export class TransferPresidentPosition {
   execute(
     actorId: string,
     {
-      outgoingId,
-      incomingId,
+      outgoingUserId,
+      incomingUserId,
       outgoingPositionId,
-    }: { outgoingId: string; incomingId: string; outgoingPositionId: string },
+    }: {
+      outgoingUserId: string;
+      incomingUserId: string;
+      outgoingPositionId: string;
+    },
   ) {
     return this.transaction(actorId, () => {
-      const [outgoing] = this.employees.find({ id: outgoingId });
-      const [incoming] = this.employees.find({ id: incomingId });
+      const [outgoing] = this.employees.find({ userId: outgoingUserId });
+      const [incoming] = this.employees.find({ userId: incomingUserId });
       const [president] = outgoing
         ? this.positions.find({ id: outgoing.positionId })
         : [];
       if (
         outgoing?.status !== "active" ||
         incoming?.status !== "active" ||
-        outgoingId === incomingId ||
+        outgoingUserId === incomingUserId ||
         !president?.isActivePresident
       ) {
         throw new StaffingError(

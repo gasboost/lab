@@ -97,13 +97,13 @@ export function Choice({
 }
 
 export function SuccessorFields({
-  employeeId,
+  userId,
   organizations,
   employees,
   field,
   excludedOrganizationId,
 }: {
-  employeeId: string;
+  userId: string;
   organizations: Organization[];
   employees: Manager[];
   field: (id: string) => UseFormRegisterReturn;
@@ -112,7 +112,7 @@ export function SuccessorFields({
   const managed = organizations.filter(
     (organization) =>
       organization.status === "active" &&
-      organization.managerId === employeeId &&
+      organization.managerUserId === userId &&
       organization.id !== excludedOrganizationId,
   );
   if (!managed.length) return null;
@@ -128,11 +128,13 @@ export function SuccessorFields({
           label={`${organization.name}の後任`}
           registration={field(organization.id)}
           optional
-          options={employees.filter(
-            (employee) =>
-              employee.id !== employeeId &&
-              eligible(employee, organization, organizations),
-          )}
+          options={employees
+            .filter(
+              (employee) =>
+                employee.userId !== userId &&
+                eligible(employee, organization, organizations),
+            )
+            .map(({ userId, name }) => ({ id: userId, name }))}
         />
       ))}
     </fieldset>
@@ -158,8 +160,8 @@ export function eligible(
 }
 
 export function replacementPayload(values: Record<string, string>) {
-  return Object.entries(values).flatMap(([organizationId, managerId]) =>
-    managerId ? [{ organizationId, managerId }] : [],
+  return Object.entries(values).flatMap(([organizationId, managerUserId]) =>
+    managerUserId ? [{ organizationId, managerUserId }] : [],
   );
 }
 

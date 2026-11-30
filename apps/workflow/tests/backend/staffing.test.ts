@@ -17,12 +17,9 @@ const organizations = container.resolve("organizationRepository");
 const employees = container.resolve("employeeRepository");
 
 beforeEach(() => {
-  for (const table of [
-    "employees",
-    "organizations",
-    "offices",
-    "positions",
-  ] as const) {
+  const employeeUserIds = employees.find({}).map(({ userId }) => userId);
+  if (employeeUserIds.length) db.table("employees").delete(employeeUserIds);
+  for (const table of ["organizations", "offices", "positions"] as const) {
     const ids = db
       .table(table)
       .find()
@@ -76,8 +73,8 @@ async function setup() {
       { ...employee, organizationId },
       actor.metadata,
     );
-    const { id } = JSON.parse(result.contents);
-    const [created] = employees.find({ id });
+    const { userId } = JSON.parse(result.contents);
+    const [created] = employees.find({ userId });
     if (!created) throw new Error("Expected an employee");
     return created;
   }
@@ -103,7 +100,7 @@ describe("Organization and Employee", () => {
       id: "s",
       parentId: "d",
       name: "新しい課",
-      managerId: "next",
+      managerUserId: "next",
       status: "retired",
     });
     expect(() => section.changeManager("m")).toThrow();
@@ -111,7 +108,6 @@ describe("Organization and Employee", () => {
 
   it("preserves identity, unaffected assignments and history during employee changes", () => {
     const employee = new Employee(
-      "e",
       "u",
       { name: "太郎", employeeNumber: "1", email: "taro@example.test" },
       {
@@ -124,7 +120,6 @@ describe("Organization and Employee", () => {
     employee.transfer({ organizationId: "section" });
     employee.retire();
     expect(employee).toMatchObject({
-      id: "e",
       userId: "u",
       employeeNumber: "2",
       name: "花子",
@@ -149,7 +144,7 @@ describe("Organization and Employee", () => {
       "retireOrganization",
       {
         id: section.id,
-        managerDeparture: { kind: "retire", employeeId: section.managerId },
+        managerDeparture: { kind: "retire", userId: section.managerUserId },
       },
       metadata,
     );
@@ -157,12 +152,12 @@ describe("Organization and Employee", () => {
       id: section.id,
     });
     const [storedEmployee] = new SheetEmployeeRepository(db).find({
-      id: section.managerId,
+      userId: section.managerUserId,
     });
     expect(storedOrganization).toBeInstanceOf(Organization);
     expect(storedOrganization).toMatchObject({
       parentId: department.id,
-      managerId: section.managerId,
+      managerUserId: section.managerUserId,
       status: "retired",
     });
     expect(storedEmployee).toBeInstanceOf(Employee);
@@ -195,7 +190,7 @@ describe("Organization management RPCs", () => {
     );
     await app.dispatch(
       "changeOrganizationManager",
-      { id: department.id, managerId: section.managerId },
+      { id: department.id, managerUserId: section.managerUserId },
       metadata,
     );
     await expect(
@@ -210,7 +205,7 @@ describe("Organization management RPCs", () => {
         id: section.id,
         managerDeparture: {
           kind: "transfer",
-          employeeId: section.managerId,
+          userId: section.managerUserId,
           organizationId: department.id,
         },
       },
@@ -223,7 +218,7 @@ describe("Organization management RPCs", () => {
         {
           id: department.id,
           name: "管理部",
-          managerId: section.managerId,
+          managerUserId: section.managerUserId,
           managerName: "課長",
           status: "active",
           parentId: null,
@@ -231,14 +226,14 @@ describe("Organization management RPCs", () => {
         {
           id: section.id,
           parentId: department.id,
-          managerId: section.managerId,
+          managerUserId: section.managerUserId,
           status: "retired",
         },
       ],
     });
-    expect(employees.find({ id: section.managerId })[0]?.organizationId).toBe(
-      department.id,
-    );
+    expect(
+      employees.find({ userId: section.managerUserId })[0]?.organizationId,
+    ).toBe(department.id);
   });
 
   it("rejects invalid parents, absent managers and ineligible members", async () => {
@@ -254,11 +249,11 @@ describe("Organization management RPCs", () => {
       "retireOrganization",
       {
         id: retired.id,
-        managerDeparture: { kind: "retire", employeeId: retired.managerId },
+        managerDeparture: { kind: "retire", userId: retired.managerUserId },
       },
       metadata,
     );
-    const manager = { kind: "existing", employeeId: department.managerId };
+    const manager = { kind: "existing", userId: department.managerUserId };
     for (const invalid of [
       { type: "department", parentId: department.id },
       { type: "section", parentId: null },
@@ -281,15 +276,15 @@ describe("Organization management RPCs", () => {
         metadata,
       ),
     ).rejects.toThrow("INVALID_STAFFING_INPUT");
-    for (const managerId of [
-      department.managerId,
-      retired.managerId,
+    for (const managerUserId of [
+      department.managerUserId,
+      retired.managerUserId,
       Utilities.getUuid(),
     ]) {
       await expect(
         app.dispatch(
           "changeOrganizationManager",
-          { id: section.id, managerId },
+          { id: section.id, managerUserId },
           metadata,
         ),
       ).rejects.toThrow("INELIGIBLE_MANAGER");
@@ -303,7 +298,7 @@ describe("Organization management RPCs", () => {
           parentId: null,
           manager: {
             kind: "existing",
-            employeeId: retired.managerId,
+            userId: retired.managerUserId,
           },
         },
         metadata,
@@ -323,11 +318,11 @@ describe("Organization management RPCs", () => {
     const successor = await hire(section.id, person("後任"));
     await app.dispatch(
       "changeOrganizationManager",
-      { id: department.id, managerId: section.managerId },
+      { id: department.id, managerUserId: section.managerUserId },
       metadata,
     );
     const input = { name: "営業部", type: "department", parentId: null };
-    const manager = { kind: "existing", employeeId: section.managerId };
+    const manager = { kind: "existing", userId: section.managerUserId };
     await expect(
       app.dispatch(
         "createOrganization",
@@ -336,19 +331,22 @@ describe("Organization management RPCs", () => {
           manager: {
             ...manager,
             replacements: [
-              { organizationId: department.id, managerId: successor.id },
+              {
+                organizationId: department.id,
+                managerUserId: successor.userId,
+              },
             ],
           },
         },
         metadata,
       ),
     ).rejects.toThrow("INELIGIBLE_MANAGER");
-    expect(organizations.find({ id: department.id })[0]?.managerId).toBe(
-      section.managerId,
+    expect(organizations.find({ id: department.id })[0]?.managerUserId).toBe(
+      section.managerUserId,
     );
-    expect(employees.find({ id: section.managerId })[0]?.organizationId).toBe(
-      section.id,
-    );
+    expect(
+      employees.find({ userId: section.managerUserId })[0]?.organizationId,
+    ).toBe(section.id);
 
     const result = await app.dispatch(
       "createOrganization",
@@ -357,24 +355,130 @@ describe("Organization management RPCs", () => {
         manager: {
           ...manager,
           replacements: [
-            { organizationId: department.id, managerId: successor.id },
-            { organizationId: section.id, managerId: successor.id },
+            { organizationId: department.id, managerUserId: successor.userId },
+            { organizationId: section.id, managerUserId: successor.userId },
           ],
         },
       },
       metadata,
     );
     const { id } = JSON.parse(result.contents);
-    expect(organizations.find({ id })[0]?.managerId).toBe(section.managerId);
-    expect(employees.find({ id: section.managerId })[0]?.organizationId).toBe(
-      id,
+    expect(organizations.find({ id })[0]?.managerUserId).toBe(
+      section.managerUserId,
     );
-    expect(organizations.find({ id: department.id })[0]?.managerId).toBe(
-      successor.id,
+    expect(
+      employees.find({ userId: section.managerUserId })[0]?.organizationId,
+    ).toBe(id);
+    expect(organizations.find({ id: department.id })[0]?.managerUserId).toBe(
+      successor.userId,
     );
-    expect(organizations.find({ id: section.id })[0]?.managerId).toBe(
-      successor.id,
+    expect(organizations.find({ id: section.id })[0]?.managerUserId).toBe(
+      successor.userId,
     );
+  });
+
+  it("requires employee management permission for organization operations that write employees", async () => {
+    const { createOrganization, person } = await setup();
+    const existing = await createOrganization("総務部");
+    const actor = await signIn();
+    await authorization.permission.allow(actor.userId, "organizations:manage");
+    await app.dispatch(
+      "renameOrganization",
+      { id: existing.id, name: "管理部" },
+      actor.metadata,
+    );
+    await expect(
+      app.dispatch("retireOrganization", { id: existing.id }, actor.metadata),
+    ).rejects.toThrow("ORGANIZATION_IN_USE");
+
+    const employee = person("新責任者");
+    for (const manager of [
+      { kind: "new", employee },
+      { kind: "existing", userId: existing.managerUserId },
+    ]) {
+      await expect(
+        app.dispatch(
+          "createOrganization",
+          { name: "新設部", type: "department", parentId: null, manager },
+          actor.metadata,
+        ),
+      ).rejects.toThrow(AUTH_ERROR_CODES.FORBIDDEN);
+    }
+    for (const managerDeparture of [
+      { kind: "retire", userId: existing.managerUserId },
+      {
+        kind: "transfer",
+        userId: existing.managerUserId,
+        organizationId: Utilities.getUuid(),
+      },
+    ]) {
+      await expect(
+        app.dispatch(
+          "retireOrganization",
+          { id: existing.id, managerDeparture },
+          actor.metadata,
+        ),
+      ).rejects.toThrow(AUTH_ERROR_CODES.FORBIDDEN);
+    }
+    expect(
+      await repository.account.findByIdentity(
+        authPattern.appsScript,
+        employee.email,
+      ),
+    ).toBeNull();
+    expect(employees.find({ userId: existing.managerUserId })[0]?.status).toBe(
+      "active",
+    );
+
+    await authorization.permission.deny(actor.userId, "organizations:manage");
+    await authorization.permission.allow(actor.userId, "employees:manage");
+    await expect(
+      app.dispatch(
+        "createOrganization",
+        {
+          name: "新設部",
+          type: "department",
+          parentId: null,
+          manager: { kind: "new", employee },
+        },
+        actor.metadata,
+      ),
+    ).rejects.toThrow(AUTH_ERROR_CODES.FORBIDDEN);
+  });
+
+  it("checks the parent and manager's assignments before creating a Google account", async () => {
+    const { metadata, person } = await setup();
+    const employee = person("新責任者");
+    const input = { name: "新組織", manager: { kind: "new", employee } };
+    await expect(
+      app.dispatch(
+        "createOrganization",
+        { ...input, type: "section", parentId: Utilities.getUuid() },
+        metadata,
+      ),
+    ).rejects.toThrow("INVALID_ORGANIZATION_PARENT");
+    await expect(
+      app.dispatch(
+        "createOrganization",
+        {
+          ...input,
+          type: "department",
+          parentId: null,
+          manager: {
+            kind: "new",
+            employee: { ...employee, positionId: Utilities.getUuid() },
+          },
+        },
+        metadata,
+      ),
+    ).rejects.toThrow("INACTIVE_ASSIGNMENT");
+    expect(
+      await repository.account.findByIdentity(
+        authPattern.appsScript,
+        employee.email,
+      ),
+    ).toBeNull();
+    expect(organizations.find({})).toEqual([]);
   });
 
   it("rolls back a partial sheet commit and safely reuses the verified account on retry", async () => {
@@ -429,10 +533,11 @@ describe("Organization management RPCs", () => {
     const result = await app.dispatch("createOrganization", input, metadata);
     const { id } = JSON.parse(result.contents);
     const { user } = await signInExisting(employee.email);
-    const managerId = organizations.find({ id })[0]?.managerId;
+    const managerUserId = organizations.find({ id })[0]?.managerUserId;
     expect(user.id).toBe(account?.userId);
-    expect(user.data.employeeId).toBe(managerId);
-    expect(employees.find({ id: managerId })[0]).toMatchObject({
+    expect(user.data).toEqual({ isEmployee: true, permissions: [] });
+    expect(user.id).toBe(managerUserId);
+    expect(employees.find({ userId: managerUserId })[0]).toMatchObject({
       organizationId: id,
       userId: account?.userId,
     });
@@ -456,20 +561,20 @@ describe("Employee management RPCs", () => {
     const employee = await hire(department.id, person("在籍社員"));
     await app.dispatch(
       "updateEmployee",
-      { id: employee.id, name: "更新後", employeeNumber: "E-999" },
+      { userId: employee.userId, name: "更新後", employeeNumber: "E-999" },
       metadata,
     );
     await app.dispatch(
       "transferEmployee",
       {
-        id: employee.id,
+        userId: employee.userId,
         assignment: { organizationId: section.id, officeId, positionId },
       },
       metadata,
     );
     const result = await app.dispatch("listEmployees", undefined, metadata);
     expect(JSON.parse(result.contents).employees).toContainEqual({
-      id: employee.id,
+      userId: employee.userId,
       name: "更新後",
       employeeNumber: "E-999",
       email: employee.email,
@@ -478,7 +583,7 @@ describe("Employee management RPCs", () => {
       positionId,
       status: "active",
     });
-    expect(employees.find({ id: employee.id })[0]?.userId).toBe(
+    expect(employees.find({ userId: employee.userId })[0]?.userId).toBe(
       employee.userId,
     );
     await expect(
@@ -492,6 +597,108 @@ describe("Employee management RPCs", () => {
         metadata,
       ),
     ).rejects.toThrow("EMPLOYEE_NUMBER_EXISTS");
+  });
+
+  it("rejects duplicate creation by userId without overwriting a retired employee", async () => {
+    const { createOrganization, hire, metadata, person } = await setup();
+    const organization = await createOrganization("総務部");
+    const original = await hire(organization.id, person("元社員"));
+    await app.dispatch("retireEmployee", { userId: original.userId }, metadata);
+    await expect(
+      app.dispatch(
+        "createEmployee",
+        {
+          ...person("上書き", original.email),
+          organizationId: organization.id,
+        },
+        metadata,
+      ),
+    ).rejects.toThrow("USER_ALREADY_LINKED");
+    expect(employees.find({ userId: original.userId })).toEqual([
+      expect.objectContaining({
+        userId: original.userId,
+        name: original.name,
+        employeeNumber: original.employeeNumber,
+        organizationId: organization.id,
+        status: "retired",
+      }),
+    ]);
+    expect(db.table("employees").find()).toHaveLength(2);
+  });
+
+  it("validates before registering an account and rechecks assignments in the save transaction", async () => {
+    const { createOrganization, metadata, person } = await setup();
+    const organization = await createOrganization("総務部");
+    const employee = person("新社員");
+    const [manager] = employees.find({ userId: organization.managerUserId });
+    if (!manager) throw new Error("Expected a manager");
+
+    await expect(
+      app.dispatch(
+        "createEmployee",
+        { ...employee, organizationId: Utilities.getUuid() },
+        metadata,
+      ),
+    ).rejects.toThrow("INACTIVE_ASSIGNMENT");
+    await expect(
+      app.dispatch(
+        "createEmployee",
+        {
+          ...employee,
+          organizationId: organization.id,
+          employeeNumber: manager.employeeNumber,
+        },
+        metadata,
+      ),
+    ).rejects.toThrow("EMPLOYEE_NUMBER_EXISTS");
+    expect(
+      await repository.account.findByIdentity(
+        authPattern.appsScript,
+        employee.email,
+      ),
+    ).toBeNull();
+
+    const { id: newOfficeId } = container
+      .resolve("createOffice")
+      .execute({ name: "候補拠点" });
+    const register = auth.registration.appsScript.bind(auth.registration);
+    const registration = vi
+      .spyOn(auth.registration, "appsScript")
+      .mockImplementationOnce(async (input) => {
+        container.resolve("retireOffice").execute({ id: newOfficeId });
+        return register(input);
+      });
+    try {
+      await expect(
+        app.dispatch(
+          "createEmployee",
+          {
+            ...employee,
+            organizationId: organization.id,
+            officeId: newOfficeId,
+          },
+          metadata,
+        ),
+      ).rejects.toThrow("INACTIVE_ASSIGNMENT");
+      expect(registration).toHaveBeenCalledOnce();
+    } finally {
+      registration.mockRestore();
+    }
+    const account = await repository.account.findByIdentity(
+      authPattern.appsScript,
+      employee.email,
+    );
+    if (!account)
+      throw new Error(
+        "Expected the provisioned account to be available for retry",
+      );
+    expect(employees.find({ userId: account.userId })).toEqual([]);
+    const result = await app.dispatch(
+      "createEmployee",
+      { ...employee, organizationId: organization.id },
+      metadata,
+    );
+    expect(JSON.parse(result.contents)).toEqual({ userId: account.userId });
   });
 
   it("refuses reuse when the resolved authentication account does not match the employee's Google identity", async () => {
@@ -527,7 +734,7 @@ describe("Employee management RPCs", () => {
     const department = await createOrganization("経理部", details);
     const other = await createOrganization("営業部");
     const successor = await hire(department.id);
-    const [manager] = employees.find({ id: department.managerId });
+    const [manager] = employees.find({ userId: department.managerUserId });
     if (!manager) throw new Error("Expected manager");
     await authorization.role.assign(manager.userId, "総務担当者");
     const oldSession = await signInExisting(details.email);
@@ -535,30 +742,30 @@ describe("Employee management RPCs", () => {
     await expect(
       app.dispatch(
         "transferEmployee",
-        { id: manager.id, assignment },
+        { userId: manager.userId, assignment },
         metadata,
       ),
     ).rejects.toThrow("INELIGIBLE_MANAGER");
     await expect(
-      app.dispatch("retireEmployee", { id: manager.id }, metadata),
+      app.dispatch("retireEmployee", { userId: manager.userId }, metadata),
     ).rejects.toThrow("INELIGIBLE_MANAGER");
     await app.dispatch(
       "retireEmployee",
       {
-        id: manager.id,
+        userId: manager.userId,
         replacements: [
-          { organizationId: department.id, managerId: successor.id },
+          { organizationId: department.id, managerUserId: successor.userId },
         ],
       },
       metadata,
     );
-    expect(employees.find({ id: manager.id })[0]).toMatchObject({
+    expect(employees.find({ userId: manager.userId })[0]).toMatchObject({
       userId: manager.userId,
       organizationId: department.id,
       status: "retired",
     });
-    expect(organizations.find({ id: department.id })[0]?.managerId).toBe(
-      successor.id,
+    expect(organizations.find({ id: department.id })[0]?.managerUserId).toBe(
+      successor.userId,
     );
     for (const rpc of [
       "listOrganizations",
@@ -605,27 +812,29 @@ describe("Employee management RPCs", () => {
       ),
     ).rejects.toThrow("PRESIDENT_ASSIGNMENT");
     await expect(
-      app.dispatch("retireEmployee", { id: current.id }, metadata),
+      app.dispatch("retireEmployee", { userId: current.userId }, metadata),
     ).rejects.toThrow("PRESIDENT_ASSIGNMENT");
     await app.dispatch(
       "transferPresidentPosition",
       {
-        outgoingId: current.id,
-        incomingId: successor.id,
+        outgoingUserId: current.userId,
+        incomingUserId: successor.userId,
         outgoingPositionId: positionId,
       },
       metadata,
     );
-    expect(employees.find({ id: current.id })[0]?.positionId).toBe(positionId);
-    expect(employees.find({ id: successor.id })[0]?.positionId).toBe(
+    expect(employees.find({ userId: current.userId })[0]?.positionId).toBe(
+      positionId,
+    );
+    expect(employees.find({ userId: successor.userId })[0]?.positionId).toBe(
       president.id,
     );
     await expect(
       app.dispatch(
         "transferPresidentPosition",
         {
-          outgoingId: current.id,
-          incomingId: successor.id,
+          outgoingUserId: current.userId,
+          incomingUserId: successor.userId,
           outgoingPositionId: positionId,
         },
         metadata,
@@ -680,7 +889,7 @@ describe("Employee management RPCs", () => {
       app.dispatch(
         "transferEmployee",
         {
-          id: employee.id,
+          userId: employee.userId,
           assignment: { organizationId: target.id, officeId, positionId },
         },
         metadata,
@@ -691,7 +900,7 @@ describe("Employee management RPCs", () => {
           id: target.id,
           managerDeparture: {
             kind: "transfer",
-            employeeId: target.managerId,
+            userId: target.managerUserId,
             organizationId: source.id,
           },
         },
@@ -702,7 +911,8 @@ describe("Employee management RPCs", () => {
       outcomes.filter(({ status }) => status === "fulfilled"),
     ).toHaveLength(1);
     const assigned =
-      employees.find({ id: employee.id })[0]?.organizationId === target.id;
+      employees.find({ userId: employee.userId })[0]?.organizationId ===
+      target.id;
     expect(organizations.find({ id: target.id })[0]?.status).toBe(
       assigned ? "active" : "retired",
     );
@@ -716,7 +926,7 @@ describe("Employee management RPCs", () => {
         "retireOrganization",
         {
           id: organization.id,
-          managerDeparture: { kind: "retire", employeeId: Utilities.getUuid() },
+          managerDeparture: { kind: "retire", userId: Utilities.getUuid() },
         },
         metadata,
       ),
@@ -724,26 +934,26 @@ describe("Employee management RPCs", () => {
     expect(organizations.find({ id: organization.id })[0]?.status).toBe(
       "active",
     );
-    expect(employees.find({ id: organization.managerId })[0]?.status).toBe(
-      "active",
-    );
+    expect(
+      employees.find({ userId: organization.managerUserId })[0]?.status,
+    ).toBe("active");
 
     const candidate = await hire(organization.id);
     const outcomes = await Promise.allSettled([
       app.dispatch(
         "changeOrganizationManager",
-        { id: organization.id, managerId: candidate.id },
+        { id: organization.id, managerUserId: candidate.userId },
         metadata,
       ),
-      app.dispatch("retireEmployee", { id: candidate.id }, metadata),
+      app.dispatch("retireEmployee", { userId: candidate.userId }, metadata),
     ]);
     expect(
       outcomes.filter(({ status }) => status === "fulfilled"),
     ).toHaveLength(1);
     const appointed =
-      organizations.find({ id: organization.id })[0]?.managerId ===
-      candidate.id;
-    expect(employees.find({ id: candidate.id })[0]?.status).toBe(
+      organizations.find({ id: organization.id })[0]?.managerUserId ===
+      candidate.userId;
+    expect(employees.find({ userId: candidate.userId })[0]?.status).toBe(
       appointed ? "active" : "retired",
     );
   });
@@ -780,7 +990,7 @@ describe("Employee management RPCs", () => {
         app.dispatch(
           "transferEmployee",
           {
-            id: employee.id,
+            userId: employee.userId,
             assignment: {
               organizationId: organization.id,
               officeId,
@@ -795,7 +1005,8 @@ describe("Employee management RPCs", () => {
         outcomes.filter(({ status }) => status === "fulfilled"),
       ).toHaveLength(1);
       const assigned =
-        employees.find({ id: employee.id })[0]?.[target.key] === target.id;
+        employees.find({ userId: employee.userId })[0]?.[target.key] ===
+        target.id;
       expect(target.repository.find({ id: target.id })[0]?.status).toBe(
         assigned ? "active" : "retired",
       );
@@ -833,7 +1044,7 @@ describe("Employee management RPCs", () => {
       app.dispatch("listOrganizations", undefined, metadata),
     ).resolves.toBeDefined();
     const { user } = await signInExisting(email);
-    expect(user.data.employeeId).toBeNull();
+    expect(user.data.isEmployee).toBe(false);
   });
 
   it("rejects an unlinked HR or administrator account when it is not the recorded Bootstrap administrator", async () => {

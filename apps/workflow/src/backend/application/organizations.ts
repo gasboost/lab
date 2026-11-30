@@ -21,7 +21,7 @@ export type NewManager =
   | { kind: "new"; employee: NewEmployee }
   | {
       kind: "existing";
-      employeeId: string;
+      userId: string;
       replacements: ManagerReplacement[];
     };
 
@@ -37,23 +37,25 @@ export class ListOrganizations {
     return this.transaction(actorId, () => {
       const employees = this.employees
         .find({})
-        .map(({ id, name, organizationId, status }) => ({
-          id,
+        .map(({ userId, name, organizationId, status }) => ({
+          userId,
           name,
           organizationId,
           status,
         }));
-      const names = new Map(employees.map(({ id, name }) => [id, name]));
+      const names = new Map(
+        employees.map(({ userId, name }) => [userId, name]),
+      );
       const organizations = this.organizations
         .find({})
-        .map(({ id, name, type, parentId, managerId, status }) => ({
+        .map(({ id, name, type, parentId, managerUserId, status }) => ({
           id,
           name,
           type,
           parentId,
-          managerId,
+          managerUserId,
           status,
-          managerName: names.get(managerId) ?? null,
+          managerName: names.get(managerUserId) ?? null,
         }));
       return { organizations, employees, ...this.staffing.assignmentOptions() };
     });
@@ -84,27 +86,24 @@ export class CreateOrganization {
       manager: NewManager;
     },
   ) {
-    const userId =
-      manager.kind === "new"
-        ? await this.accounts.resolve(manager.employee)
-        : null;
-    return this.transaction(actorId, () => {
-      const [parent] = parentId
-        ? this.organizations.find({ id: parentId })
-        : [];
-      if (
-        type === "department"
-          ? parentId !== null
-          : parent?.type !== "department" || parent.status !== "active"
-      ) {
-        throw new StaffingError(
-          "INVALID_ORGANIZATION_PARENT",
-          "部には親を指定できません。課には有効な部を指定してください。",
-        );
+    let managerUserId: string | null = null;
+    if (manager.kind === "new") {
+      managerUserId = await this.accounts.find(manager.employee.email);
+      if (managerUserId === null) {
+        this.staffing.validateOrganizationParent(type, parentId);
+        this.staffing.validateOfficeAndPosition(manager.employee);
+        this.staffing.validateEmployeeNumber(manager.employee.employeeNumber);
+        this.staffing.validatePresident([
+          { positionId: manager.employee.positionId, status: "active" },
+        ]);
+        managerUserId = await this.accounts.provision(manager.employee);
       }
+    }
+    return this.transaction(actorId, () => {
+      this.staffing.validateOrganizationParent(type, parentId);
       const id = this.newId();
       if (manager.kind === "new") {
-        if (!userId)
+        if (!managerUserId)
           throw new StaffingError(
             "EMPLOYEE_ACCOUNT_NOT_VERIFIED",
             "指定した Google アカウントを確認できませんでした。",
@@ -117,8 +116,7 @@ export class CreateOrganization {
           positionId,
         } = manager.employee;
         const employee = new Employee(
-          this.newId(),
-          userId,
+          managerUserId,
           { employeeNumber, name: employeeName, email },
           { organizationId: id, officeId, positionId },
         );
@@ -127,7 +125,7 @@ export class CreateOrganization {
           name,
           type,
           parentId,
-          employee.id,
+          employee.userId,
         );
         this.staffing.validateNewEmployee(employee);
         this.staffing.validateAssignment(employee, organization);
@@ -138,7 +136,7 @@ export class CreateOrganization {
         return { id };
       }
 
-      const [employee] = this.employees.find({ id: manager.employeeId });
+      const [employee] = this.employees.find({ userId: manager.userId });
       if (employee?.status !== "active") {
         throw new StaffingError(
           "INELIGIBLE_MANAGER",
@@ -150,7 +148,7 @@ export class CreateOrganization {
         name,
         type,
         parentId,
-        employee.id,
+        employee.userId,
       );
       employee.transfer({ organizationId: id });
       this.staffing.validateAssignment(employee, organization);
@@ -198,7 +196,7 @@ export class ChangeOrganizationManager {
 
   execute(
     actorId: string,
-    { id, managerId }: { id: string; managerId: string },
+    { id, managerUserId }: { id: string; managerUserId: string },
   ) {
     return this.transaction(actorId, () => {
       const [organization] = this.organizations.find({ id });
@@ -207,12 +205,12 @@ export class ChangeOrganizationManager {
           "INACTIVE_ORGANIZATION",
           "有効な組織を選んでください。",
         );
-      const [manager] = this.employees.find({ id: managerId });
+      const [manager] = this.employees.find({ userId: managerUserId });
       const [membership] = manager
         ? this.organizations.find({ id: manager.organizationId })
         : [];
       this.staffing.validateManager(organization, manager, membership);
-      organization.changeManager(managerId);
+      organization.changeManager(managerUserId);
       this.organizations.save(organization);
       return null;
     });
@@ -220,7 +218,7 @@ export class ChangeOrganizationManager {
 }
 
 type ManagerDeparture = {
-  employeeId: string;
+  userId: string;
   replacements: ManagerReplacement[];
 } & ({ kind: "transfer"; organizationId: string } | { kind: "retire" });
 
@@ -272,8 +270,8 @@ export class RetireOrganization {
         if (
           organization.status !== "active" ||
           !lastMember ||
-          lastMember.id !== organization.managerId ||
-          lastMember.id !== managerDeparture.employeeId
+          lastMember.userId !== organization.managerUserId ||
+          lastMember.userId !== managerDeparture.userId
         ) {
           throw new StaffingError(
             "INVALID_MANAGER_DEPARTURE",

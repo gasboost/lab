@@ -6,6 +6,7 @@ import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { AppType } from "../../../backend/main";
+import { employeeManagement, policy } from "../../../shared/policy";
 import { useAuth } from "../../contexts/AuthContext";
 import { client } from "../../lib/auth-rpc";
 import {
@@ -23,7 +24,7 @@ const formSchema = z.object({
   type: z.enum(["department", "section"]),
   parentId: z.string(),
   source: z.enum(["new", "existing"]),
-  employeeId: z.string(),
+  userId: z.string(),
   employeeNumber: z.string().trim().max(50),
   employeeName: z.string().trim().max(100),
   email: z.string().trim(),
@@ -38,7 +39,7 @@ const defaults: z.infer<typeof formSchema> = {
   type: "department",
   parentId: "",
   source: "new",
-  employeeId: "",
+  userId: "",
   employeeNumber: "",
   employeeName: "",
   email: "",
@@ -58,11 +59,13 @@ type Editing = {
 type Action =
   | { kind: "create"; input: AppType["createOrganization"]["input"] }
   | { kind: "rename"; id: string; name: string }
-  | { kind: "manager"; id: string; managerId: string }
+  | { kind: "manager"; id: string; managerUserId: string }
   | { kind: "retire"; input: AppType["retireOrganization"]["input"] };
 
 export function OrganizationsPage() {
   const { user } = useAuth();
+  const canManageEmployees =
+    !!user && policy.can(user.data.permissions, employeeManagement);
   const directory = useQuery({
     queryKey: ["organizations", user?.id],
     queryFn: () => client.listOrganizations(),
@@ -82,9 +85,9 @@ export function OrganizationsPage() {
     resolver: zodResolver(formSchema),
     defaultValues: defaults,
   });
-  const [type, source, employeeId, departure] = useWatch({
+  const [type, source, userId, departure] = useWatch({
     control,
-    name: ["type", "source", "employeeId", "departure"],
+    name: ["type", "source", "userId", "departure"],
   });
   const save = useMutation({
     mutationFn: async (action: Action) => {
@@ -98,7 +101,7 @@ export function OrganizationsPage() {
         case "manager":
           await client.changeOrganizationManager({
             id: action.id,
-            managerId: action.managerId,
+            managerUserId: action.managerUserId,
           });
           break;
         case "retire":
@@ -136,8 +139,8 @@ export function OrganizationsPage() {
   const lastManager =
     editing?.kind === "retire" &&
     activeEmployees.find(
-      ({ id, organizationId }) =>
-        id === editing.organization.managerId &&
+      ({ userId, organizationId }) =>
+        userId === editing.organization.managerUserId &&
         organizationId === editing.organization.id,
     );
   const isLastMember =
@@ -154,7 +157,7 @@ export function OrganizationsPage() {
           save.mutate({ kind: "rename", id, name: values.name });
           break;
         case "manager":
-          save.mutate({ kind: "manager", id, managerId: values.employeeId });
+          save.mutate({ kind: "manager", id, managerUserId: values.userId });
           break;
         case "retire": {
           const replacements = replacementPayload(values.successors);
@@ -163,14 +166,14 @@ export function OrganizationsPage() {
               (values.departure === "transfer"
                 ? {
                     kind: values.departure,
-                    employeeId: lastManager.id,
+                    userId: lastManager.userId,
                     organizationId: values.destinationId,
                     replacements,
                   }
                 : values.departure === "retire"
                   ? {
                       kind: values.departure,
-                      employeeId: lastManager.id,
+                      userId: lastManager.userId,
                       replacements,
                     }
                   : undefined)) ||
@@ -201,7 +204,7 @@ export function OrganizationsPage() {
               }
             : {
                 kind: "existing",
-                employeeId: values.employeeId,
+                userId: values.userId,
                 replacements: replacementPayload(values.successors),
               },
       },
@@ -215,7 +218,7 @@ export function OrganizationsPage() {
     reset({
       ...defaults,
       name: organization.name,
-      employeeId: organization.managerId,
+      userId: organization.managerUserId,
     });
     formHeading.current?.focus();
   }
@@ -246,190 +249,199 @@ export function OrganizationsPage() {
         failed={directory.isError}
         retry={() => void directory.refetch()}
       >
-        <Card className="shadow-sm">
-          <CardHeader>
-            <CardTitle>
-              <h2 ref={formHeading} tabIndex={-1}>
-                {title}
-              </h2>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <form onSubmit={collect}>
-              <fieldset
-                className="grid max-w-xl gap-4"
-                disabled={save.isPending}
-              >
-                {(!editing || editing.kind === "rename") && (
-                  <TextField
-                    label="組織名"
-                    registration={register("name")}
-                    error={errors.name?.message}
-                  />
-                )}
-                {!editing && (
-                  <>
-                    <Choice
-                      label="区分"
-                      registration={register("type")}
-                      options={[
-                        { id: "department", name: "部" },
-                        { id: "section", name: "課" },
-                      ]}
+        {(canManageEmployees || editing) && (
+          <Card className="shadow-sm">
+            <CardHeader>
+              <CardTitle>
+                <h2 ref={formHeading} tabIndex={-1}>
+                  {title}
+                </h2>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <form onSubmit={collect}>
+                <fieldset
+                  className="grid max-w-xl gap-4"
+                  disabled={save.isPending}
+                >
+                  {(!editing || editing.kind === "rename") && (
+                    <TextField
+                      label="組織名"
+                      registration={register("name")}
+                      error={errors.name?.message}
                     />
-                    {type === "section" && (
+                  )}
+                  {!editing && (
+                    <>
                       <Choice
-                        label="親の部"
-                        registration={register("parentId")}
-                        options={departments.filter(
-                          ({ status }) => status === "active",
-                        )}
+                        label="区分"
+                        registration={register("type")}
+                        options={[
+                          { id: "department", name: "部" },
+                          { id: "section", name: "課" },
+                        ]}
                       />
-                    )}
-                    <Choice
-                      label="責任者の登録方法"
-                      registration={register("source")}
-                      options={[
-                        { id: "new", name: "新規社員を登録する" },
-                        { id: "existing", name: "在籍社員を異動する" },
-                      ]}
-                    />
-                    {source === "new" && (
-                      <>
-                        <TextField
-                          label="社員番号"
-                          required
-                          registration={register("employeeNumber")}
-                        />
-                        <TextField
-                          label="氏名"
-                          required
-                          registration={register("employeeName")}
-                        />
-                        <TextField
-                          label="Google アカウントのメールアドレス"
-                          registration={register("email")}
-                          type="email"
-                          required
-                        />
+                      {type === "section" && (
                         <Choice
-                          label="拠点"
-                          registration={register("officeId")}
-                          options={activeOffices}
+                          label="親の部"
+                          registration={register("parentId")}
+                          options={departments.filter(
+                            ({ status }) => status === "active",
+                          )}
                         />
-                        <Choice
-                          label="役職"
-                          registration={register("positionId")}
-                          options={activePositions}
-                        />
-                        {(!activeOffices.length || !activePositions.length) && (
-                          <p className="text-sm text-muted-foreground">
-                            新規社員の登録には有効な拠点と役職が必要です。
-                          </p>
-                        )}
-                      </>
-                    )}
-                    {source === "existing" && (
-                      <>
-                        <Choice
-                          label="責任者"
-                          registration={register("employeeId", {
-                            onChange: () => setValue("successors", {}),
-                          })}
-                          options={managerOptions}
-                        />
-                        <SuccessorFields
-                          employeeId={employeeId}
-                          organizations={organizations}
-                          employees={activeEmployees}
-                          field={(id) => register(`successors.${id}`)}
-                        />
-                      </>
-                    )}
-                  </>
-                )}
-                {editing?.kind === "manager" && (
-                  <Choice
-                    label="責任者"
-                    registration={register("employeeId")}
-                    options={managerOptions}
-                  />
-                )}
-                {editing?.kind === "retire" && (
-                  <>
-                    <p>「{editing.organization.name}」を廃止しますか？</p>
-                    {isLastMember && lastManager && (
-                      <>
-                        <p className="text-sm text-muted-foreground">
-                          責任者の{lastManager.name}さんが最後の在籍社員です。
-                        </p>
-                        <Choice
-                          label="責任者の扱い"
-                          registration={register("departure", {
-                            onChange: () => setValue("successors", {}),
-                          })}
-                          options={[
-                            { id: "none", name: "組織のみ廃止する" },
-                            { id: "transfer", name: "異動を同時に登録する" },
-                            { id: "retire", name: "退職を同時に登録する" },
-                          ]}
-                        />
-                        {departure === "transfer" && (
-                          <Choice
-                            label="異動先"
-                            registration={register("destinationId")}
-                            options={organizations.filter(
-                              ({ id, status }) =>
-                                id !== editing.organization.id &&
-                                status === "active",
-                            )}
+                      )}
+                      <Choice
+                        label="責任者の登録方法"
+                        registration={register("source")}
+                        options={[
+                          { id: "new", name: "新規社員を登録する" },
+                          { id: "existing", name: "在籍社員を異動する" },
+                        ]}
+                      />
+                      {source === "new" && (
+                        <>
+                          <TextField
+                            label="社員番号"
+                            required
+                            registration={register("employeeNumber")}
                           />
-                        )}
-                        {departure !== "none" && (
+                          <TextField
+                            label="氏名"
+                            required
+                            registration={register("employeeName")}
+                          />
+                          <TextField
+                            label="Google アカウントのメールアドレス"
+                            registration={register("email")}
+                            type="email"
+                            required
+                          />
+                          <Choice
+                            label="拠点"
+                            registration={register("officeId")}
+                            options={activeOffices}
+                          />
+                          <Choice
+                            label="役職"
+                            registration={register("positionId")}
+                            options={activePositions}
+                          />
+                          {(!activeOffices.length ||
+                            !activePositions.length) && (
+                            <p className="text-sm text-muted-foreground">
+                              新規社員の登録には有効な拠点と役職が必要です。
+                            </p>
+                          )}
+                        </>
+                      )}
+                      {source === "existing" && (
+                        <>
+                          <Choice
+                            label="責任者"
+                            registration={register("userId", {
+                              onChange: () => setValue("successors", {}),
+                            })}
+                            options={managerOptions.map(({ userId, name }) => ({
+                              id: userId,
+                              name,
+                            }))}
+                          />
                           <SuccessorFields
-                            employeeId={lastManager.id}
+                            userId={userId}
                             organizations={organizations}
                             employees={activeEmployees}
-                            excludedOrganizationId={editing.organization.id}
                             field={(id) => register(`successors.${id}`)}
                           />
-                        )}
-                      </>
-                    )}
-                  </>
-                )}
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    type="submit"
-                    variant={
-                      editing?.kind === "retire" ? "destructive" : "default"
-                    }
-                    className="min-h-11"
-                    disabled={
-                      !editing &&
-                      source === "new" &&
-                      (!activeOffices.length || !activePositions.length)
-                    }
-                  >
-                    {save.isPending
-                      ? "保存中…"
-                      : editing?.kind === "retire"
-                        ? "廃止する"
-                        : editing
-                          ? "変更を保存"
-                          : "新設する"}
-                  </Button>
-                  {editing && (
-                    <Button variant="outline" onClick={cancel}>
-                      キャンセル
-                    </Button>
+                        </>
+                      )}
+                    </>
                   )}
-                </div>
-              </fieldset>
-            </form>
-            {save.isError && <StaffingError error={save.error} />}
-          </CardContent>
-        </Card>
+                  {editing?.kind === "manager" && (
+                    <Choice
+                      label="責任者"
+                      registration={register("userId")}
+                      options={managerOptions.map(({ userId, name }) => ({
+                        id: userId,
+                        name,
+                      }))}
+                    />
+                  )}
+                  {editing?.kind === "retire" && (
+                    <>
+                      <p>「{editing.organization.name}」を廃止しますか？</p>
+                      {canManageEmployees && isLastMember && lastManager && (
+                        <>
+                          <p className="text-sm text-muted-foreground">
+                            責任者の{lastManager.name}さんが最後の在籍社員です。
+                          </p>
+                          <Choice
+                            label="責任者の扱い"
+                            registration={register("departure", {
+                              onChange: () => setValue("successors", {}),
+                            })}
+                            options={[
+                              { id: "none", name: "組織のみ廃止する" },
+                              { id: "transfer", name: "異動を同時に登録する" },
+                              { id: "retire", name: "退職を同時に登録する" },
+                            ]}
+                          />
+                          {departure === "transfer" && (
+                            <Choice
+                              label="異動先"
+                              registration={register("destinationId")}
+                              options={organizations.filter(
+                                ({ id, status }) =>
+                                  id !== editing.organization.id &&
+                                  status === "active",
+                              )}
+                            />
+                          )}
+                          {departure !== "none" && (
+                            <SuccessorFields
+                              userId={lastManager.userId}
+                              organizations={organizations}
+                              employees={activeEmployees}
+                              excludedOrganizationId={editing.organization.id}
+                              field={(id) => register(`successors.${id}`)}
+                            />
+                          )}
+                        </>
+                      )}
+                    </>
+                  )}
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="submit"
+                      variant={
+                        editing?.kind === "retire" ? "destructive" : "default"
+                      }
+                      className="min-h-11"
+                      disabled={
+                        !editing &&
+                        source === "new" &&
+                        (!activeOffices.length || !activePositions.length)
+                      }
+                    >
+                      {save.isPending
+                        ? "保存中…"
+                        : editing?.kind === "retire"
+                          ? "廃止する"
+                          : editing
+                            ? "変更を保存"
+                            : "新設する"}
+                    </Button>
+                    {editing && (
+                      <Button variant="outline" onClick={cancel}>
+                        キャンセル
+                      </Button>
+                    )}
+                  </div>
+                </fieldset>
+              </form>
+              {save.isError && <StaffingError error={save.error} />}
+            </CardContent>
+          </Card>
+        )}
         {notice && (
           <p
             role="status"

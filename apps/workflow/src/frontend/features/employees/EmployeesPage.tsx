@@ -50,7 +50,7 @@ const employeeForm = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("retire"), ...replacements.shape }),
   z.object({
     kind: z.literal("president"),
-    incomingId: z.uuid(),
+    incomingUserId: z.uuid(),
     outgoingPositionId: z.uuid(),
   }),
 ]);
@@ -175,7 +175,7 @@ export function EmployeesPage() {
     } else if (kind === "retire") {
       reset({ kind, successors: {} });
     } else {
-      reset({ kind, incomingId: "", outgoingPositionId: "" });
+      reset({ kind, incomingUserId: "", outgoingPositionId: "" });
     }
     formHeading.current?.focus();
   }
@@ -224,13 +224,13 @@ export function EmployeesPage() {
                   return;
                 }
                 if (editing.kind === "create") return;
-                const { id } = editing.employee;
+                const { userId } = editing.employee;
                 switch (values.kind) {
                   case "update":
                     save.mutate({
                       kind: values.kind,
                       input: {
-                        id,
+                        userId,
                         name: values.name,
                         employeeNumber: values.employeeNumber,
                       },
@@ -240,7 +240,7 @@ export function EmployeesPage() {
                     save.mutate({
                       kind: values.kind,
                       input: {
-                        id,
+                        userId,
                         assignment: {
                           organizationId: values.organizationId,
                           officeId: values.officeId,
@@ -254,7 +254,7 @@ export function EmployeesPage() {
                     save.mutate({
                       kind: values.kind,
                       input: {
-                        id,
+                        userId,
                         replacements: replacementPayload(values.successors),
                       },
                     });
@@ -263,8 +263,8 @@ export function EmployeesPage() {
                     save.mutate({
                       kind: values.kind,
                       input: {
-                        outgoingId: id,
-                        incomingId: values.incomingId,
+                        outgoingUserId: userId,
+                        incomingUserId: values.incomingUserId,
                         outgoingPositionId: values.outgoingPositionId,
                       },
                     });
@@ -352,7 +352,7 @@ export function EmployeesPage() {
                 )}
                 {(editing.kind === "transfer" || editing.kind === "retire") && (
                   <SuccessorFields
-                    employeeId={editing.employee.id}
+                    userId={editing.employee.userId}
                     organizations={organizations}
                     employees={employees}
                     field={(id) => register(`successors.${id}`)}
@@ -365,11 +365,14 @@ export function EmployeesPage() {
                   <>
                     <Choice
                       label="後任の社長"
-                      registration={register("incomingId")}
-                      options={employees.filter(
-                        ({ id, status }) =>
-                          id !== editing.employee.id && status === "active",
-                      )}
+                      registration={register("incomingUserId")}
+                      options={employees
+                        .filter(
+                          ({ userId, status }) =>
+                            userId !== editing.employee.userId &&
+                            status === "active",
+                        )
+                        .map(({ userId, name }) => ({ id: userId, name }))}
                     />
                     <Choice
                       label="現社長の交代後の役職"
@@ -450,7 +453,7 @@ export function EmployeesPage() {
                 </thead>
                 <tbody>
                   {employees.map((employee) => (
-                    <tr key={employee.id} className="border-b">
+                    <tr key={employee.userId} className="border-b">
                       <th scope="row" className="px-3 py-3 font-medium">
                         <span className="block text-xs text-muted-foreground">
                           {employee.employeeNumber}

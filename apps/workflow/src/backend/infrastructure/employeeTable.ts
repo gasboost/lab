@@ -3,10 +3,9 @@ import { z } from "zod";
 
 export const employeeTable = defineTable({
   name: "employees",
-  primaryKey: "id",
+  primaryKey: "userId",
   schema: z.object({
-    id: z.uuid(),
-    userId: z.uuid().meta({ unique: true }),
+    userId: z.uuid(),
     employeeNumber: z.string().min(1).meta({ unique: true }),
     name: z.string().min(1),
     email: z.email(),

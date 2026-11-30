@@ -46,7 +46,7 @@ vi.mock("../../src/frontend/contexts/AuthContext", () => ({
 const departmentId = "00000000-0000-4000-8000-000000000001";
 const sectionId = "00000000-0000-4000-8000-000000000002";
 const retiredDepartmentId = "00000000-0000-4000-8000-000000000003";
-const managerId = "00000000-0000-4000-8000-000000000004";
+const managerUserId = "00000000-0000-4000-8000-000000000004";
 const successorId = "00000000-0000-4000-8000-000000000005";
 const chiefId = "00000000-0000-4000-8000-000000000006";
 const officeId = "00000000-0000-4000-8000-000000000007";
@@ -60,7 +60,7 @@ const directory = {
       name: "営業部",
       type: "department",
       parentId: null,
-      managerId,
+      managerUserId,
       managerName: "部長",
       status: "active",
     },
@@ -69,7 +69,7 @@ const directory = {
       name: "営業課",
       type: "section",
       parentId: departmentId,
-      managerId: chiefId,
+      managerUserId: chiefId,
       managerName: "課長",
       status: "active",
     },
@@ -78,25 +78,30 @@ const directory = {
       name: "旧組織",
       type: "department",
       parentId: null,
-      managerId,
+      managerUserId,
       managerName: "部長",
       status: "retired",
     },
   ],
   employees: [
     {
-      id: managerId,
+      userId: managerUserId,
       name: "部長",
       organizationId: departmentId,
       status: "active",
     },
     {
-      id: successorId,
+      userId: successorId,
       name: "後任候補",
       organizationId: departmentId,
       status: "active",
     },
-    { id: chiefId, name: "課長", organizationId: sectionId, status: "active" },
+    {
+      userId: chiefId,
+      name: "課長",
+      organizationId: sectionId,
+      status: "active",
+    },
   ],
   offices: [{ id: officeId, name: "本社", status: "active" }],
   positions: [
@@ -112,7 +117,7 @@ const employeeDirectory = {
     employeeNumber: `E-${index + 1}`,
     email: `employee${index + 1}@example.test`,
     officeId,
-    positionId: employee.id === chiefId ? presidentId : positionId,
+    positionId: employee.userId === chiefId ? presidentId : positionId,
   })),
 } satisfies AppType["listEmployees"]["result"];
 
@@ -198,7 +203,7 @@ it("submits an existing manager's transfer and optional successors and shows ser
     screen.getByLabelText("責任者の登録方法"),
     "existing",
   );
-  await user.selectOptions(screen.getByLabelText("責任者"), managerId);
+  await user.selectOptions(screen.getByLabelText("責任者"), managerUserId);
   await user.click(screen.getByRole("button", { name: "新設する" }));
   await screen.findByText("組織名を入力してください。");
   expect(api.createOrganization).not.toHaveBeenCalled();
@@ -217,8 +222,10 @@ it("submits an existing manager's transfer and optional successors and shows ser
     parentId: null,
     manager: {
       kind: "existing",
-      employeeId: managerId,
-      replacements: [{ organizationId: departmentId, managerId: successorId }],
+      userId: managerUserId,
+      replacements: [
+        { organizationId: departmentId, managerUserId: successorId },
+      ],
     },
   });
   await screen.findByRole("alert", { name: "" });
@@ -245,7 +252,7 @@ it("renames organizations, limits section manager choices, and confirms retireme
   await user.click(screen.getByRole("button", { name: "変更を保存" }));
   expect(api.changeOrganizationManager).toHaveBeenCalledWith({
     id: sectionId,
-    managerId: chiefId,
+    managerUserId: chiefId,
   });
   await screen.findByText("責任者を変更しました。");
 
@@ -258,7 +265,7 @@ it("renames organizations, limits section manager choices, and confirms retireme
     id: sectionId,
     managerDeparture: {
       kind: "transfer",
-      employeeId: chiefId,
+      userId: chiefId,
       organizationId: departmentId,
       replacements: [],
     },
@@ -303,7 +310,7 @@ it("allows HR to hire, edit employee details and transfer staff", async () => {
   await user.type(screen.getByLabelText("氏名"), "新しい氏名");
   await user.click(screen.getByRole("button", { name: "変更を保存" }));
   expect(api.updateEmployee).toHaveBeenCalledWith({
-    id: successorId,
+    userId: successorId,
     name: "新しい氏名",
     employeeNumber: "E-2",
   });
@@ -313,7 +320,7 @@ it("allows HR to hire, edit employee details and transfer staff", async () => {
   await user.selectOptions(screen.getByLabelText("所属組織"), sectionId);
   await user.click(screen.getByRole("button", { name: "変更を保存" }));
   expect(api.transferEmployee).toHaveBeenCalledWith({
-    id: successorId,
+    userId: successorId,
     assignment: { organizationId: sectionId, officeId, positionId },
     replacements: [],
   });
@@ -327,8 +334,10 @@ it("submits a manager's retirement together with a successor and offers presiden
   await user.selectOptions(screen.getByLabelText("営業部の後任"), successorId);
   await user.click(screen.getByRole("button", { name: "退職を登録する" }));
   expect(api.retireEmployee).toHaveBeenCalledWith({
-    id: managerId,
-    replacements: [{ organizationId: departmentId, managerId: successorId }],
+    userId: managerUserId,
+    replacements: [
+      { organizationId: departmentId, managerUserId: successorId },
+    ],
   });
   await screen.findByText("退職を登録しました。");
 
@@ -341,11 +350,21 @@ it("submits a manager's retirement together with a successor and offers presiden
   );
   await user.click(screen.getByRole("button", { name: "変更を保存" }));
   expect(api.transferPresidentPosition).toHaveBeenCalledWith({
-    outgoingId: chiefId,
-    incomingId: successorId,
+    outgoingUserId: chiefId,
+    incomingUserId: successorId,
     outgoingPositionId: positionId,
   });
   await screen.findByText("社長の交代を登録しました。");
+});
+
+it("omits organization operations that change employees when only organization management is granted", async () => {
+  auth.user.data.permissions = ["organizations:manage"];
+  const user = renderApp(routes.organizations);
+  const section = await screen.findByRole("row", { name: /営業課.*課長/ });
+  expect(screen.queryByRole("heading", { name: "組織の新設" })).toBeNull();
+  await user.click(within(section).getByRole("button", { name: "廃止" }));
+  expect(screen.getByRole("heading", { name: "組織の廃止" })).toBeTruthy();
+  expect(screen.queryByLabelText("責任者の扱い")).toBeNull();
 });
 
 it.each([routes.organizations, routes.employees])(

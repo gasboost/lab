@@ -7,7 +7,6 @@ export default {
       "table": {
         "name": "employees",
         "columns": [
-          "id",
           "userId",
           "employeeNumber",
           "name",
@@ -17,7 +16,7 @@ export default {
           "positionId",
           "status"
         ],
-        "primaryKey": "id"
+        "primaryKey": "userId"
       }
     },
     {
@@ -29,7 +28,7 @@ export default {
           "name",
           "type",
           "parentId",
-          "managerId",
+          "managerUserId",
           "status"
         ],
         "primaryKey": "id"
@@ -70,7 +69,6 @@ export default {
     {
       "name": "employees",
       "columns": [
-        "id",
         "userId",
         "employeeNumber",
         "name",
@@ -80,7 +78,7 @@ export default {
         "positionId",
         "status"
       ],
-      "primaryKey": "id"
+      "primaryKey": "userId"
     },
     {
       "name": "offices",
@@ -98,7 +96,7 @@ export default {
         "name",
         "type",
         "parentId",
-        "managerId",
+        "managerUserId",
         "status"
       ],
       "primaryKey": "id"

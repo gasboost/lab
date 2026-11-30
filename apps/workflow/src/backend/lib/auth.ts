@@ -43,7 +43,7 @@ export const auth = new AppsScriptAuth({
   session: { storageType: "cache" },
   user: {
     data: async ({ user }) => ({
-      employeeId: await managementEligibility.resolve(user.id),
+      isEmployee: await managementEligibility.resolve(user.id),
       permissions: await authorization.resolve(user.id),
     }),
   },

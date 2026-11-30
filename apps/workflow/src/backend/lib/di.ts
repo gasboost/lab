@@ -216,7 +216,6 @@ container.register({
         organizationRepository,
         staffing,
         employeeAccounts,
-        () => Utilities.getUuid(),
         staffingTransaction,
       ),
   ).singleton(),

@@ -32,6 +32,7 @@ import {
   retirePosition,
 } from "./presentation/PositionRpc";
 import {
+  authorizeManagerDeparture,
   changeOrganizationManager,
   createEmployee,
   createOrganization,
@@ -117,6 +118,7 @@ const app = new AppsScript()
   ])
   .call("createOrganization", createOrganization, [
     organizationAuthorization,
+    employeeAuthorization,
     requireManagementAccess,
   ])
   .call("renameOrganization", renameOrganization, [
@@ -129,6 +131,7 @@ const app = new AppsScript()
   ])
   .call("retireOrganization", retireOrganization, [
     organizationAuthorization,
+    authorizeManagerDeparture,
     requireManagementAccess,
   ])
   .call("listEmployees", listEmployees, [

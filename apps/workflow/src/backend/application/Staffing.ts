@@ -1,5 +1,5 @@
-import type { Employee } from "../domain/Employee";
-import type { Organization } from "../domain/Organization";
+import type { Employee, EmployeeAssignment } from "../domain/Employee";
+import type { Organization, OrganizationType } from "../domain/Organization";
 import type { EmployeeRepository } from "./employees";
 import type { OfficeRepository } from "./offices";
 import type { OrganizationRepository } from "./organizations";
@@ -15,7 +15,10 @@ export class StaffingError extends Error {
   }
 }
 
-export type ManagerReplacement = { organizationId: string; managerId: string };
+export type ManagerReplacement = {
+  organizationId: string;
+  managerUserId: string;
+};
 export type Transaction = <T>(
   actorId: string | undefined,
   operation: () => T,
@@ -45,13 +48,13 @@ export class Staffing {
     };
   }
 
-  validateEmployeeNumber(employeeNumber: string, employeeId: string) {
+  validateEmployeeNumber(employeeNumber: string, userId?: string) {
     if (
       this.employees
         .find({})
         .some(
           (existing) =>
-            existing.id !== employeeId &&
+            existing.userId !== userId &&
             existing.employeeNumber === employeeNumber,
         )
     ) {
@@ -79,17 +82,43 @@ export class Staffing {
     }
   }
 
-  validateAssignment(employee: Employee, membership: Organization | undefined) {
-    const [office] = this.offices.find({ id: employee.officeId });
-    const [position] = this.positions.find({ id: employee.positionId });
+  validateOrganizationParent(type: OrganizationType, parentId: string | null) {
+    const [parent] = parentId ? this.organizations.find({ id: parentId }) : [];
     if (
-      membership?.status !== "active" ||
-      office?.status !== "active" ||
-      position?.status !== "active"
+      type === "department"
+        ? parentId !== null
+        : parent?.type !== "department" || parent.status !== "active"
     ) {
       throw new StaffingError(
+        "INVALID_ORGANIZATION_PARENT",
+        "部には親を指定できません。課には有効な部を指定してください。",
+      );
+    }
+  }
+
+  validateAssignment(
+    assignment: Pick<EmployeeAssignment, "officeId" | "positionId">,
+    membership: Organization | undefined,
+  ) {
+    if (membership?.status !== "active") {
+      throw new StaffingError(
         "INACTIVE_ASSIGNMENT",
-        "有効な所属組織・拠点・役職を選んでください。",
+        "有効な所属組織を選んでください。",
+      );
+    }
+    this.validateOfficeAndPosition(assignment);
+  }
+
+  validateOfficeAndPosition({
+    officeId,
+    positionId,
+  }: Pick<EmployeeAssignment, "officeId" | "positionId">) {
+    const [office] = this.offices.find({ id: officeId });
+    const [position] = this.positions.find({ id: positionId });
+    if (office?.status !== "active" || position?.status !== "active") {
+      throw new StaffingError(
+        "INACTIVE_ASSIGNMENT",
+        "有効な拠点・役職を選んでください。",
       );
     }
   }
@@ -101,7 +130,7 @@ export class Staffing {
         "この認証アカウントは社員に関連付け済みです。",
       );
     }
-    this.validateEmployeeNumber(employee.employeeNumber, employee.id);
+    this.validateEmployeeNumber(employee.employeeNumber, employee.userId);
   }
 
   reconcileManagers(
@@ -115,13 +144,13 @@ export class Staffing {
       .filter(
         (organization) =>
           organization.status === "active" &&
-          organization.managerId === employee.id &&
+          organization.managerUserId === employee.userId &&
           organization.id !== retiringOrganizationId,
       );
     const successorByOrganization = new Map(
-      replacements.map(({ organizationId, managerId }) => [
+      replacements.map(({ organizationId, managerUserId }) => [
         organizationId,
-        managerId,
+        managerUserId,
       ]),
     );
     if (
@@ -138,11 +167,11 @@ export class Staffing {
     }
     for (const organization of managed) {
       const successor = successorByOrganization.get(organization.id);
-      if (!successor || successor === employee.id) {
+      if (!successor || successor === employee.userId) {
         this.validateManager(organization, employee, membership);
         continue;
       }
-      const [manager] = this.employees.find({ id: successor });
+      const [manager] = this.employees.find({ userId: successor });
       const [managerMembership] = manager
         ? this.organizations.find({ id: manager.organizationId })
         : [];
@@ -152,7 +181,9 @@ export class Staffing {
     }
   }
 
-  validatePresident(changes: Employee[]) {
+  validatePresident(
+    changes: (Pick<Employee, "positionId" | "status"> & { userId?: string })[],
+  ) {
     const presidentPositionIds = new Set(
       this.positions
         .find({})
@@ -160,12 +191,12 @@ export class Staffing {
         .map(({ id }) => id),
     );
     const employees = this.employees.find({});
-    const wasPresident = (employee: Employee) =>
+    const wasPresident = (employee: Pick<Employee, "status" | "positionId">) =>
       employee.status === "active" &&
       presidentPositionIds.has(employee.positionId);
     const current = employees.filter(wasPresident).length;
     const remaining = employees.filter(
-      (employee) => !changes.some(({ id }) => id === employee.id),
+      (employee) => !changes.some(({ userId }) => userId === employee.userId),
     );
     const next = [...remaining, ...changes].filter(wasPresident).length;
     if (next > 1 || (current > 0 && next === 0)) {

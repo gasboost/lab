@@ -9,7 +9,7 @@ export const organizationTable = defineTable({
     name: z.string().min(1),
     type: z.enum(["department", "section"]),
     parentId: z.union([z.uuid(), z.literal("")]),
-    managerId: z.uuid(),
+    managerUserId: z.uuid(),
     status: z.enum(["active", "retired"]),
   }),
 });
