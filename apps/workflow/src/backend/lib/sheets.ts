@@ -1,7 +1,6 @@
 import { SheetGateway, SheetTable } from "@gasboost/sheetorm";
-import { authorizationTables, authTables } from "../../shared/tables";
-import { officeTable } from "../infrastructure/officeTable";
-import { positionTable } from "../infrastructure/positionTable";
+import type { KeyedTableDefinition } from "@gasboost/table";
+import { tables } from "../../shared/tables";
 
 function resolveSpreadsheetId(): string {
   const configured = PropertiesService.getScriptProperties().getProperty(
@@ -13,15 +12,19 @@ function resolveSpreadsheetId(): string {
 }
 export const spreadsheetId = resolveSpreadsheetId();
 
-export const sheetTables = [
-  new SheetTable({ ...authTables.user, dbId: spreadsheetId }),
-  new SheetTable({ ...authTables.account, dbId: spreadsheetId }),
-  new SheetTable({ ...authTables.passwordReset, dbId: spreadsheetId }),
-  new SheetTable({ ...authorizationTables.role, dbId: spreadsheetId }),
-  new SheetTable({ ...authorizationTables.permission, dbId: spreadsheetId }),
-  new SheetTable({ ...officeTable, dbId: spreadsheetId }),
-  new SheetTable({ ...positionTable, dbId: spreadsheetId }),
-] as const;
+type AppSheetTable<T> =
+  T extends KeyedTableDefinition<infer Name, infer Schema>
+    ? SheetTable<Name, Schema>
+    : never;
+
+// Preserve each table name's schema after mapping over the heterogeneous definitions.
+export const sheetTables = tables.map(
+  (table) =>
+    new SheetTable<typeof table.name, typeof table.schema>({
+      ...table,
+      dbId: spreadsheetId,
+    }),
+) as AppSheetTable<(typeof tables)[number]>[];
 
 // biome-ignore lint/style/noNonNullAssertion: Sheets API is enabled in appsscript.json.
 export const sheetGateway = new SheetGateway(Sheets!);

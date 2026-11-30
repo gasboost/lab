@@ -1,8 +1,4 @@
-import {
-  AppsScript,
-  type AppsScriptMiddleware,
-  type InferAppsScript,
-} from "@gasboost/app";
+import { AppsScript, type InferAppsScript } from "@gasboost/app";
 import {
   authErrorHandler,
   authentication,
@@ -12,7 +8,6 @@ import {
 import { officeManagement, positionManagement } from "../shared/policy";
 import { auth, authorization as authorizationService } from "./lib/auth";
 import { bootstrap } from "./lib/bootstrap";
-import { migratePositionSheet } from "./lib/migratePositionSheet";
 import { templateValue } from "./lib/templateValue";
 import { diMiddleware } from "./presentation/diMiddleware";
 import {
@@ -28,19 +23,14 @@ import {
   retirePosition,
 } from "./presentation/PositionRpc";
 
-const ensurePositionSchema: AppsScriptMiddleware = (_context, next) => {
-  migratePositionSheet();
-  return next();
-};
-
-const officeMiddleware = [
-  authorization(authorizationService, officeManagement),
-  ensurePositionSchema,
-] as const;
-const positionMiddleware = [
-  authorization(authorizationService, positionManagement),
-  ensurePositionSchema,
-] as const;
+const officeAuthorization = authorization(
+  authorizationService,
+  officeManagement,
+);
+const positionAuthorization = authorization(
+  authorizationService,
+  positionManagement,
+);
 
 const app = new AppsScript()
   .get((request) => {
@@ -57,14 +47,14 @@ const app = new AppsScript()
   .calls(handlers(auth))
   .use(authentication(auth))
   .use(diMiddleware)
-  .call("listOffices", listOffices, officeMiddleware)
-  .call("createOffice", createOffice, officeMiddleware)
-  .call("renameOffice", renameOffice, officeMiddleware)
-  .call("retireOffice", retireOffice, officeMiddleware)
-  .call("listPositions", listPositions, positionMiddleware)
-  .call("createPosition", createPosition, positionMiddleware)
-  .call("renamePosition", renamePosition, positionMiddleware)
-  .call("retirePosition", retirePosition, positionMiddleware);
+  .call("listOffices", listOffices, [officeAuthorization])
+  .call("createOffice", createOffice, [officeAuthorization])
+  .call("renameOffice", renameOffice, [officeAuthorization])
+  .call("retireOffice", retireOffice, [officeAuthorization])
+  .call("listPositions", listPositions, [positionAuthorization])
+  .call("createPosition", createPosition, [positionAuthorization])
+  .call("renamePosition", renamePosition, [positionAuthorization])
+  .call("retirePosition", retirePosition, [positionAuthorization]);
 
 export default app;
 export type AppType = InferAppsScript<typeof app>;

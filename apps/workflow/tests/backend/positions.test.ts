@@ -6,7 +6,6 @@ import { SheetPositionRepository } from "../../src/backend/infrastructure/SheetP
 import { authorization } from "../../src/backend/lib/auth";
 import { db } from "../../src/backend/lib/db";
 import { container } from "../../src/backend/lib/di";
-import { positionSchemaKey } from "../../src/backend/lib/migratePositionSheet";
 import { sheetGateway, spreadsheetId } from "../../src/backend/lib/sheets";
 import app from "../../src/backend/main";
 import { signIn } from "../mocks/signIn";
@@ -196,45 +195,27 @@ describe("Position RPC", () => {
     }
   });
 
-  it("migrates existing installations once, before an office transaction", async () => {
+  it("does not set headers during business RPCs without running Bootstrap", async () => {
     const { metadata } = await signIn("総務担当者");
-    const properties = PropertiesService.getScriptProperties();
-    properties.setProperty("APP_STATE", JSON.stringify({ initialized: true }));
+    PropertiesService.getScriptProperties().setProperty(
+      "APP_STATE",
+      JSON.stringify({ initialized: true }),
+    );
     const office = container.resolve("createOffice").execute({ name: "本社" });
     const setColumns = vi.spyOn(sheetGateway, "setColumns");
     try {
-      setColumns.mockImplementationOnce(() => {
-        throw new Error("Sheets unavailable");
-      });
-      await expect(
-        app.dispatch("renameOffice", { ...office, name: "新本社" }, metadata),
-      ).rejects.toThrow("INTERNAL_ERROR");
-      expect(properties.getProperty(positionSchemaKey)).toBeNull();
-      expect(container.resolve("listOffices").execute()).toContainEqual({
-        ...office,
-        name: "本社",
-        status: "active",
-      });
-
-      setColumns.mockClear();
       await app.dispatch(
         "renameOffice",
         { ...office, name: "新本社" },
         metadata,
       );
       await app.dispatch("listPositions", undefined, metadata);
-      expect(setColumns.mock.calls).toEqual([
-        [
-          spreadsheetId,
-          positionTable.name,
-          ["id", "name", "isPresident", "status"],
-        ],
-      ]);
-      expect(container.resolve("listOffices").execute()).toContainEqual({
-        ...office,
-        name: "新本社",
-        status: "active",
-      });
+      await app.dispatch(
+        "createPosition",
+        { name: "部長", isPresident: false },
+        metadata,
+      );
+      expect(setColumns).not.toHaveBeenCalled();
     } finally {
       setColumns.mockRestore();
       db.table("offices").delete([office.id]);

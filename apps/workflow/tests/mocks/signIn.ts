@@ -7,7 +7,6 @@ import {
 } from "@gasboost/fake-core";
 import { afterEach, expect, vi } from "vitest";
 import { auth, authorization } from "../../src/backend/lib/auth";
-import { positionSchemaKey } from "../../src/backend/lib/migratePositionSheet";
 import app from "../../src/backend/main";
 
 const sessions: string[] = [];
@@ -16,7 +15,6 @@ afterEach(async () => {
   await Promise.all(sessions.splice(0).map((id) => auth.signOut.execute(id)));
   const properties = PropertiesService.getScriptProperties();
   properties.deleteProperty("APP_STATE");
-  properties.deleteProperty(positionSchemaKey);
 });
 
 export async function signIn(role?: "bootstrap" | "総務担当者") {
