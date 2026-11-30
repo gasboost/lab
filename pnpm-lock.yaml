@@ -91,11 +91,11 @@ importers:
         version: 4.6.7
     devDependencies:
       '@gasboost/cli':
-        specifier: ^0.3.12
-        version: 0.3.12(@types/node@26.6.11)(bare-buffer@3.7.3)
+        specifier: ^0.4.0
+        version: 0.4.0(@gasboost/table@0.2.0(zod@4.6.7))(@types/node@26.6.11)(bare-buffer@3.7.3)
       '@gasboost/config':
-        specifier: ^0.2.0
-        version: 0.2.0
+        specifier: ^0.3.0
+        version: 0.3.0
       '@gasboost/fake-core':
         specifier: ^0.4.0
         version: 0.4.0
@@ -503,8 +503,8 @@ packages:
       react:
         optional: true
 
-  '@gasboost/cli@0.3.12':
-    resolution: {integrity: sha512-kvQm22Hzh19xNwDsltfs1pSv6KZv/ONDv61Ke/uwuIQflyEzFWN65ZBOjXbFVfmOYKzDMw6IOs8beDtaSXQWOg==}
+  '@gasboost/cli@0.4.0':
+    resolution: {integrity: sha512-UBdf2ZFkIqFPJIayCxIRsMrTMJaAFqns1qzYZwnu26EuyQH5z5LtGh3v3ocM0fZNeuq/2Jj37cX31i3RVR4ieQ==}
     engines: {node: '>=24'}
     hasBin: true
 
@@ -513,6 +513,10 @@ packages:
 
   '@gasboost/config@0.2.0':
     resolution: {integrity: sha512-fauQqza3h0V/g8BBplAhe93X4aYTJqpNghLyvfdu9jIbKSHXUbv8F5HPanXHTY2l+Y3XN+A0Qdta8e9VphmokA==}
+    engines: {node: '>=24'}
+
+  '@gasboost/config@0.3.0':
+    resolution: {integrity: sha512-mFw6NYXD3kZOQ+Ml2yYS6+9jw62gIPdwd6Vrigvs+Tp/+ohwKyQRCddtijtL8aJ/+G97rVxdTjFx89wZEcPmLw==}
     engines: {node: '>=24'}
 
   '@gasboost/console-runtime@0.1.2':
@@ -528,6 +532,12 @@ packages:
 
   '@gasboost/fake-node@0.3.0':
     resolution: {integrity: sha512-iBTUo/cIntbI5Eqnnh7GfpI+yDrk4uhCKgEPdfPuIftfZjBIByrecHluQjAoTVrnsmpTEWXc6HaAGqEk7R0rGQ==}
+
+  '@gasboost/migration@0.1.0':
+    resolution: {integrity: sha512-tDQkLOmXCwb/OM4kuXo29y+SyIi8y9Js5yLHYBhqOQ5u6sedVxwzTuxUmmfPaO0/nSZGWCbMFG+9ZpqhUgdY0w==}
+    engines: {node: '>=24'}
+    peerDependencies:
+      '@gasboost/table': ^0.2.0
 
   '@gasboost/query@1.2.0':
     resolution: {integrity: sha512-WaNAWmUmO0RBZ+nJXvONj5Mzp3O7VqjIcLlNch0O+67qQd5sXSZ0g4epTIp4iyjvDH5ah40BZO7JFCReH9zwPA==}
@@ -592,6 +602,10 @@ packages:
     resolution: {integrity: sha512-92wlpu0loC9t4oADuTyJOxQm6T4H2dOD9oQ+BvdFJuzM2uP7cK5dGrrJQhb/m/HLbaR0UOsBXBqRlYbfyR9jbA==}
     engines: {node: ' >=20.0.0'}
     hasBin: true
+
+  '@googleapis/sheets@18.1.3':
+    resolution: {integrity: sha512-UKjzBEzTFHe6ysPSL8mVMApbG5k8kXHZ/yWf7XR3qWb+GZGtsWAtDnCh4XVbLLWwUJfeU/9BcKkslpTQw10y3w==}
+    engines: {node: '>=22.0.0'}
 
   '@googleapis/sqladmin@43.0.0':
     resolution: {integrity: sha512-Mq9HGbtyy28i3jclsSrjEG/TT1YOii1RfhcR/Lhombq2s49ZCJgCsD2VbZiNiVBzfH4+0XPLpN8DIlMt6dPbng==}
@@ -5049,12 +5063,14 @@ snapshots:
     optionalDependencies:
       react: 19.3.1
 
-  '@gasboost/cli@0.3.12(@types/node@26.6.11)(bare-buffer@3.7.3)':
+  '@gasboost/cli@0.4.0(@gasboost/table@0.2.0(zod@4.6.7))(@types/node@26.6.11)(bare-buffer@3.7.3)':
     dependencies:
-      '@gasboost/config': 0.2.0
+      '@gasboost/config': 0.3.0
       '@gasboost/console': 0.6.3(@types/node@26.6.11)(bare-buffer@3.7.3)
+      '@gasboost/migration': 0.1.0(@gasboost/table@0.2.0(zod@4.6.7))
     transitivePeerDependencies:
       - '@cfworker/json-schema'
+      - '@gasboost/table'
       - '@types/node'
       - bare-abort-controller
       - bare-buffer
@@ -5068,6 +5084,10 @@ snapshots:
   '@gasboost/client@0.7.0': {}
 
   '@gasboost/config@0.2.0':
+    dependencies:
+      jiti: 2.7.0
+
+  '@gasboost/config@0.3.0':
     dependencies:
       jiti: 2.7.0
 
@@ -5104,6 +5124,14 @@ snapshots:
       fflate: 0.8.3
     transitivePeerDependencies:
       - date-fns
+
+  '@gasboost/migration@0.1.0(@gasboost/table@0.2.0(zod@4.6.7))':
+    dependencies:
+      '@gasboost/table': 0.2.0(zod@4.6.7)
+      '@googleapis/sheets': 18.1.3
+      zod: 4.6.7
+    transitivePeerDependencies:
+      - supports-color
 
   '@gasboost/query@1.2.0(zod@4.6.7)':
     dependencies:
@@ -5229,6 +5257,12 @@ snapshots:
     transitivePeerDependencies:
       - '@cfworker/json-schema'
       - '@types/node'
+      - supports-color
+
+  '@googleapis/sheets@18.1.3':
+    dependencies:
+      googleapis-common: 9.3.1
+    transitivePeerDependencies:
       - supports-color
 
   '@googleapis/sqladmin@43.0.0':

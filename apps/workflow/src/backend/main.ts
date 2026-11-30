@@ -5,7 +5,7 @@ import {
   authorization,
   handlers,
 } from "@gasboost/auth-app";
-import { officeManagement } from "../shared/policy";
+import { officeManagement, positionManagement } from "../shared/policy";
 import { auth, authorization as authorizationService } from "./lib/auth";
 import { bootstrap } from "./lib/bootstrap";
 import { templateValue } from "./lib/templateValue";
@@ -16,10 +16,20 @@ import {
   renameOffice,
   retireOffice,
 } from "./presentation/OfficeRpc";
+import {
+  createPosition,
+  listPositions,
+  renamePosition,
+  retirePosition,
+} from "./presentation/PositionRpc";
 
 const officeAuthorization = authorization(
   authorizationService,
   officeManagement,
+);
+const positionAuthorization = authorization(
+  authorizationService,
+  positionManagement,
 );
 
 const app = new AppsScript()
@@ -40,7 +50,11 @@ const app = new AppsScript()
   .call("listOffices", listOffices, [officeAuthorization])
   .call("createOffice", createOffice, [officeAuthorization])
   .call("renameOffice", renameOffice, [officeAuthorization])
-  .call("retireOffice", retireOffice, [officeAuthorization]);
+  .call("retireOffice", retireOffice, [officeAuthorization])
+  .call("listPositions", listPositions, [positionAuthorization])
+  .call("createPosition", createPosition, [positionAuthorization])
+  .call("renamePosition", renamePosition, [positionAuthorization])
+  .call("retirePosition", retirePosition, [positionAuthorization]);
 
 export default app;
 export type AppType = InferAppsScript<typeof app>;

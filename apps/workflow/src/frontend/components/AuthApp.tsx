@@ -9,10 +9,15 @@ import {
   Routes,
   useNavigate,
 } from "react-router-dom";
-import { officeManagement, policy } from "../../shared/policy";
+import {
+  officeManagement,
+  policy,
+  positionManagement,
+} from "../../shared/policy";
 import { routes } from "../../shared/routes";
 import { AuthProvider, useAuth } from "../contexts/AuthContext";
 import { OfficesPage } from "../features/offices/OfficesPage";
+import { PositionsPage } from "../features/positions/PositionsPage";
 import { AccessLayout, AppLayout } from "./AppLayout";
 import { AppsScriptSignInPage } from "./AppsScriptSignInPage";
 import { BootstrapPage } from "./BootstrapPage";
@@ -49,6 +54,11 @@ export function AuthApp({ sessionEffects }: { sessionEffects?: ReactNode }) {
                 element={<PermissionGuard requirement={officeManagement} />}
               >
                 <Route path={routes.offices} element={<OfficesPage />} />
+              </Route>
+              <Route
+                element={<PermissionGuard requirement={positionManagement} />}
+              >
+                <Route path={routes.positions} element={<PositionsPage />} />
               </Route>
               <Route
                 path={routes.system.forbidden}

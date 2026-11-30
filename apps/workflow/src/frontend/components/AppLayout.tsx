@@ -1,7 +1,11 @@
-import { Building2, House, Layers3, LogOut } from "lucide-react";
+import { Building2, ContactRound, House, Layers3, LogOut } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { Link, NavLink, Outlet } from "react-router-dom";
-import { officeManagement, policy } from "../../shared/policy";
+import {
+  officeManagement,
+  policy,
+  positionManagement,
+} from "../../shared/policy";
 import { routes } from "../../shared/routes";
 import { useAuth } from "../contexts/AuthContext";
 import { Alert } from "./ui/alert";
@@ -56,6 +60,12 @@ export function AppLayout() {
             <NavLink to={routes.offices} className={navItem}>
               <Building2 className="size-4" aria-hidden="true" />
               拠点管理
+            </NavLink>
+          )}
+          {user && policy.can(user.data.permissions, positionManagement) && (
+            <NavLink to={routes.positions} className={navItem}>
+              <ContactRound className="size-4" aria-hidden="true" />
+              役職管理
             </NavLink>
           )}
         </nav>

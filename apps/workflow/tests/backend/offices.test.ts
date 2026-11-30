@@ -1,22 +1,15 @@
 import { AUTH_ERROR_CODES } from "@gasboost/auth/errors";
-import { AUTH_METADATA_KEY } from "@gasboost/auth-client/metadata";
-import {
-  InMemoryContext,
-  InMemorySession,
-  OAuthScope,
-  SecurityPolicy,
-} from "@gasboost/fake-core";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Office } from "../../src/backend/domain/Office";
 import { officeTable } from "../../src/backend/infrastructure/officeTable";
 import { SheetOfficeRepository } from "../../src/backend/infrastructure/SheetOfficeRepository";
-import { auth, authorization } from "../../src/backend/lib/auth";
+import { authorization } from "../../src/backend/lib/auth";
 import { db } from "../../src/backend/lib/db";
 import { container } from "../../src/backend/lib/di";
 import { sheetGateway, spreadsheetId } from "../../src/backend/lib/sheets";
 import app from "../../src/backend/main";
 
-const sessions: string[] = [];
+import { signIn } from "../mocks/signIn";
 
 beforeEach(() => {
   const ids = db
@@ -24,12 +17,6 @@ beforeEach(() => {
     .find()
     .map(({ id }) => id);
   if (ids.length) db.table(officeTable.name).delete(ids);
-});
-
-afterEach(async () => {
-  await Promise.all(sessions.splice(0).map((id) => auth.signOut.execute(id)));
-  const properties = PropertiesService.getScriptProperties();
-  properties.deleteProperty("APP_STATE");
 });
 
 describe("Office", () => {
@@ -118,64 +105,6 @@ describe("Office persistence and use cases", () => {
     expect(retire.execute({ id: Utilities.getUuid() })).toBe(false);
   });
 });
-
-async function signIn(role?: "bootstrap" | "総務担当者") {
-  const email = `${Utilities.getUuid()}@example.test`;
-  const identity = new InMemorySession(
-    new InMemoryContext(
-      email,
-      email,
-      { type: "WEB_APP", executeAs: "USER" },
-      new SecurityPolicy([OAuthScope.USERINFO_EMAIL]),
-      "ja",
-      "Asia/Tokyo",
-    ),
-  );
-  const activeUser = vi
-    .spyOn(Session, "getActiveUser")
-    .mockImplementation(() => identity.getActiveUser());
-  try {
-    const effectiveUser = vi
-      .spyOn(Session, "getEffectiveUser")
-      .mockImplementation(() => identity.getEffectiveUser());
-    try {
-      if (role === "bootstrap") {
-        const token = Utilities.getUuid();
-        PropertiesService.getScriptProperties().setProperty(
-          "APP_STATE",
-          JSON.stringify({
-            initialized: false,
-            bootstrap: {
-              token,
-              email,
-              expiresAt: Date.now() + 60_000,
-              attempts: 0,
-              notified: true,
-            },
-          }),
-        );
-        const initialized = await app.dispatch("initializeApp", { token });
-        expect(JSON.parse(initialized.contents)).toEqual({ initialized: true });
-      } else {
-        const user = await auth.registration.appsScript({
-          name: "テスト利用者",
-          email,
-        });
-        if (role) await authorization.role.assign(user.id, role);
-      }
-      const { user, session } = await auth.signIn.appsScript({});
-      sessions.push(session.id);
-      return {
-        userId: user.id,
-        metadata: { [AUTH_METADATA_KEY]: { token: session.id } },
-      };
-    } finally {
-      effectiveUser.mockRestore();
-    }
-  } finally {
-    activeUser.mockRestore();
-  }
-}
 
 describe("Office RPC", () => {
   it("performs the complete lifecycle for the administrator with no employee association", async () => {

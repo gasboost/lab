@@ -43,6 +43,9 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: demo
+    permissions:
+      contents: read
+      id-token: write
 
     concurrency:
       group: deploy-workflow
@@ -55,15 +58,29 @@ jobs:
     env:
       GAS_SCRIPT_ID: ${{ vars.GAS_SCRIPT_ID }}
       GAS_DEPLOYMENT_ID: ${{ vars.GAS_DEPLOYMENT_ID }}
+      SPREADSHEET_ID: ${{ vars.SPREADSHEET_ID }}
 
     steps:
       - uses: actions/checkout@v5
+
+      - name: Validate deploy configuration
+        env:
+          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          GCP_SERVICE_ACCOUNT: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          CLASP_CREDENTIALS: ${{ secrets.CLASP_CREDENTIALS }}
+        run: |
+          : "${GCP_WORKLOAD_IDENTITY_PROVIDER:?GCP_WORKLOAD_IDENTITY_PROVIDER is required}"
+          : "${GCP_SERVICE_ACCOUNT:?GCP_SERVICE_ACCOUNT is required}"
+          : "${SPREADSHEET_ID:?SPREADSHEET_ID is required}"
+          : "${GAS_SCRIPT_ID:?GAS_SCRIPT_ID is required}"
+          : "${GAS_DEPLOYMENT_ID:?GAS_DEPLOYMENT_ID is required}"
+          : "${CLASP_CREDENTIALS:?CLASP_CREDENTIALS is required}"
 
       - uses: pnpm/action-setup@v4
 
       - uses: actions/setup-node@v5
         with:
-          node-version: 20
+          node-version: 24
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
@@ -73,22 +90,31 @@ jobs:
           name: workflow-dist
           path: apps/workflow/dist
 
-      - name: Configure clasp
-        env:
-          CLASP_CREDENTIALS: ${{ secrets.CLASP_CREDENTIALS }}
-        run: |
-          test -n "$CLASP_CREDENTIALS"
-          test -n "$GAS_SCRIPT_ID"
-          test -n "$GAS_DEPLOYMENT_ID"
-
-          printf '%s' "$CLASP_CREDENTIALS" > "$HOME/.clasprc.json"
-          chmod 600 "$HOME/.clasprc.json"
-
-          node -e 'require("node:fs").writeFileSync(".clasp.json", JSON.stringify({ scriptId: process.env.GAS_SCRIPT_ID, rootDir: "dist" }))'
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
 
       - name: Verify latest main
         run: |
           test "$GITHUB_SHA" = "$(git ls-remote origin refs/heads/main | cut -f1)"
+
+      - name: Apply spreadsheet migrations
+        run: pnpm exec gasboost migrate apply --spreadsheet-id "$SPREADSHEET_ID"
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Configure clasp
+        env:
+          CLASP_CREDENTIALS: ${{ secrets.CLASP_CREDENTIALS }}
+        run: |
+          printf '%s' "$CLASP_CREDENTIALS" > "$HOME/.clasprc.json"
+          chmod 600 "$HOME/.clasprc.json"
+
+          node -e 'require("node:fs").writeFileSync(".clasp.json", JSON.stringify({ scriptId: process.env.GAS_SCRIPT_ID, rootDir: "dist" }))'
 
       - name: Push source
         run: pnpm exec clasp push --force
