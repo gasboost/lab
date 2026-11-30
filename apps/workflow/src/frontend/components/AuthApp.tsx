@@ -10,13 +10,17 @@ import {
   useNavigate,
 } from "react-router-dom";
 import {
+  employeeManagement,
   officeManagement,
+  organizationManagement,
   policy,
   positionManagement,
 } from "../../shared/policy";
 import { routes } from "../../shared/routes";
 import { AuthProvider, useAuth } from "../contexts/AuthContext";
+import { EmployeesPage } from "../features/employees/EmployeesPage";
 import { OfficesPage } from "../features/offices/OfficesPage";
+import { OrganizationsPage } from "../features/organizations/OrganizationsPage";
 import { PositionsPage } from "../features/positions/PositionsPage";
 import { AccessLayout, AppLayout } from "./AppLayout";
 import { AppsScriptSignInPage } from "./AppsScriptSignInPage";
@@ -50,6 +54,21 @@ export function AuthApp({ sessionEffects }: { sessionEffects?: ReactNode }) {
           <Route element={<AuthGuard />}>
             <Route element={<AppLayout />}>
               <Route path={routes.home} element={<Account />} />
+              <Route
+                element={
+                  <PermissionGuard requirement={organizationManagement} />
+                }
+              >
+                <Route
+                  path={routes.organizations}
+                  element={<OrganizationsPage />}
+                />
+              </Route>
+              <Route
+                element={<PermissionGuard requirement={employeeManagement} />}
+              >
+                <Route path={routes.employees} element={<EmployeesPage />} />
+              </Route>
               <Route
                 element={<PermissionGuard requirement={officeManagement} />}
               >

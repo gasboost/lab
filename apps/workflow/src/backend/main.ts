@@ -5,11 +5,20 @@ import {
   authorization,
   handlers,
 } from "@gasboost/auth-app";
-import { officeManagement, positionManagement } from "../shared/policy";
+import {
+  employeeManagement,
+  officeManagement,
+  organizationManagement,
+  positionManagement,
+} from "../shared/policy";
 import { auth, authorization as authorizationService } from "./lib/auth";
 import { bootstrap } from "./lib/bootstrap";
 import { templateValue } from "./lib/templateValue";
 import { diMiddleware } from "./presentation/diMiddleware";
+import {
+  requireManagementAccess,
+  staffingErrors,
+} from "./presentation/managementMiddleware";
 import {
   createOffice,
   listOffices,
@@ -22,6 +31,28 @@ import {
   renamePosition,
   retirePosition,
 } from "./presentation/PositionRpc";
+import {
+  changeOrganizationManager,
+  createEmployee,
+  createOrganization,
+  listEmployees,
+  listOrganizations,
+  renameOrganization,
+  retireEmployee,
+  retireOrganization,
+  transferEmployee,
+  transferPresidentPosition,
+  updateEmployee,
+} from "./presentation/StaffingRpc";
+
+const organizationAuthorization = authorization(
+  authorizationService,
+  organizationManagement,
+);
+const employeeAuthorization = authorization(
+  authorizationService,
+  employeeManagement,
+);
 
 const officeAuthorization = authorization(
   authorizationService,
@@ -47,14 +78,83 @@ const app = new AppsScript()
   .calls(handlers(auth))
   .use(authentication(auth))
   .use(diMiddleware)
-  .call("listOffices", listOffices, [officeAuthorization])
-  .call("createOffice", createOffice, [officeAuthorization])
-  .call("renameOffice", renameOffice, [officeAuthorization])
-  .call("retireOffice", retireOffice, [officeAuthorization])
-  .call("listPositions", listPositions, [positionAuthorization])
-  .call("createPosition", createPosition, [positionAuthorization])
-  .call("renamePosition", renamePosition, [positionAuthorization])
-  .call("retirePosition", retirePosition, [positionAuthorization]);
+  .use(staffingErrors)
+  .call("listOffices", listOffices, [
+    officeAuthorization,
+    requireManagementAccess,
+  ])
+  .call("createOffice", createOffice, [
+    officeAuthorization,
+    requireManagementAccess,
+  ])
+  .call("renameOffice", renameOffice, [
+    officeAuthorization,
+    requireManagementAccess,
+  ])
+  .call("retireOffice", retireOffice, [
+    officeAuthorization,
+    requireManagementAccess,
+  ])
+  .call("listPositions", listPositions, [
+    positionAuthorization,
+    requireManagementAccess,
+  ])
+  .call("createPosition", createPosition, [
+    positionAuthorization,
+    requireManagementAccess,
+  ])
+  .call("renamePosition", renamePosition, [
+    positionAuthorization,
+    requireManagementAccess,
+  ])
+  .call("retirePosition", retirePosition, [
+    positionAuthorization,
+    requireManagementAccess,
+  ])
+  .call("listOrganizations", listOrganizations, [
+    organizationAuthorization,
+    requireManagementAccess,
+  ])
+  .call("createOrganization", createOrganization, [
+    organizationAuthorization,
+    requireManagementAccess,
+  ])
+  .call("renameOrganization", renameOrganization, [
+    organizationAuthorization,
+    requireManagementAccess,
+  ])
+  .call("changeOrganizationManager", changeOrganizationManager, [
+    organizationAuthorization,
+    requireManagementAccess,
+  ])
+  .call("retireOrganization", retireOrganization, [
+    organizationAuthorization,
+    requireManagementAccess,
+  ])
+  .call("listEmployees", listEmployees, [
+    employeeAuthorization,
+    requireManagementAccess,
+  ])
+  .call("createEmployee", createEmployee, [
+    employeeAuthorization,
+    requireManagementAccess,
+  ])
+  .call("updateEmployee", updateEmployee, [
+    employeeAuthorization,
+    requireManagementAccess,
+  ])
+  .call("transferEmployee", transferEmployee, [
+    employeeAuthorization,
+    requireManagementAccess,
+  ])
+  .call("retireEmployee", retireEmployee, [
+    employeeAuthorization,
+    requireManagementAccess,
+  ])
+  .call("transferPresidentPosition", transferPresidentPosition, [
+    employeeAuthorization,
+    requireManagementAccess,
+  ]);
 
 export default app;
 export type AppType = InferAppsScript<typeof app>;

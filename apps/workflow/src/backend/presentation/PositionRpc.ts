@@ -34,7 +34,7 @@ export function createPosition(
   const created = context.state
     .get("container")
     .resolve("createPosition")
-    .execute(parsed.data);
+    .execute(parsed.data, context.state.get("session").userId);
   if (!created) {
     throw new AppsScriptError({
       code: "ACTIVE_PRESIDENT_POSITION_EXISTS",
@@ -54,7 +54,7 @@ export function renamePosition(
   const renamed = context.state
     .get("container")
     .resolve("renamePosition")
-    .execute(parsed.data);
+    .execute(parsed.data, context.state.get("session").userId);
   if (!renamed) throw new AppsScriptError(notFound);
   return null;
 }
@@ -69,7 +69,7 @@ export function retirePosition(
   const retired = context.state
     .get("container")
     .resolve("retirePosition")
-    .execute(parsed.data);
+    .execute(parsed.data, context.state.get("session").userId);
   if (!retired) throw new AppsScriptError(notFound);
   return null;
 }
