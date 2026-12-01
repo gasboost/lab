@@ -30,35 +30,30 @@ export class ListOrganizations {
     private readonly organizations: OrganizationRepository,
     private readonly employees: EmployeeRepository,
     private readonly staffing: Staffing,
-    private readonly transaction: Transaction,
   ) {}
 
-  execute(actorId: string) {
-    return this.transaction(actorId, () => {
-      const employees = this.employees
-        .find({})
-        .map(({ userId, name, organizationId, status }) => ({
-          userId,
-          name,
-          organizationId,
-          status,
-        }));
-      const names = new Map(
-        employees.map(({ userId, name }) => [userId, name]),
-      );
-      const organizations = this.organizations
-        .find({})
-        .map(({ id, name, type, parentId, managerUserId, status }) => ({
-          id,
-          name,
-          type,
-          parentId,
-          managerUserId,
-          status,
-          managerName: names.get(managerUserId) ?? null,
-        }));
-      return { organizations, employees, ...this.staffing.assignmentOptions() };
-    });
+  execute() {
+    const employees = this.employees
+      .find({})
+      .map(({ userId, name, organizationId, status }) => ({
+        userId,
+        name,
+        organizationId,
+        status,
+      }));
+    const names = new Map(employees.map(({ userId, name }) => [userId, name]));
+    const organizations = this.organizations
+      .find({})
+      .map(({ id, name, type, parentId, managerUserId, status }) => ({
+        id,
+        name,
+        type,
+        parentId,
+        managerUserId,
+        status,
+        managerName: names.get(managerUserId) ?? null,
+      }));
+    return { organizations, employees, ...this.staffing.assignmentOptions() };
   }
 }
 

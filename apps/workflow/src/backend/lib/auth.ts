@@ -6,31 +6,38 @@ import {
 import { bootstrapAdministratorRole, policy } from "../../shared/policy";
 import { authorizationTables, authTables } from "../../shared/tables";
 import { SheetEmployeeRepository } from "../infrastructure/SheetEmployeeRepository";
-import { db } from "./db";
+import { type DB, db } from "./db";
 import { ManagementEligibility } from "./ManagementEligibility";
 
 export const repository = new SheetOrmAuthRepository({
   db,
   schema: authTables.schema,
 });
-const authorizationRepository = new SheetOrmAuthorizationRepository({
-  db,
-  schema: authorizationTables.schema,
-});
-export const authorization = new AppsScriptAuthorization({
-  policy,
-  repository: authorizationRepository,
-});
-export const managementEligibility = new ManagementEligibility(
-  new SheetEmployeeRepository(db),
-  (userId) => authorizationRepository.role.findByUserId(userId),
-  () => {
-    const query = db
-      .query(authorizationTables.role.name)
-      .and("role", "=", [bootstrapAdministratorRole]);
-    return db.find(query).map(({ userId }) => userId);
-  },
-);
+export function createAuthorizationServices(database: DB) {
+  const authorizationRepository = new SheetOrmAuthorizationRepository({
+    db: database,
+    schema: authorizationTables.schema,
+  });
+  return {
+    authorization: new AppsScriptAuthorization({
+      policy,
+      repository: authorizationRepository,
+    }),
+    managementEligibility: new ManagementEligibility(
+      new SheetEmployeeRepository(database),
+      (userId) => authorizationRepository.role.findByUserId(userId),
+      () => {
+        const query = database
+          .query(authorizationTables.role.name)
+          .and("role", "=", [bootstrapAdministratorRole]);
+        return database.find(query).map(({ userId }) => userId);
+      },
+    ),
+  };
+}
+
+export const authorizationServices = createAuthorizationServices(db);
+export const { authorization, managementEligibility } = authorizationServices;
 export const auth = new AppsScriptAuth({
   repository,
   appsScript: { enabled: true, isSignupEnabled: false },

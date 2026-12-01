@@ -34,7 +34,7 @@ importers:
         version: 0.8.1(@gasboost/client@0.7.0)
       '@gasboost/auth-sheetorm':
         specifier: ^0.5.1
-        version: 0.5.1(@gasboost/auth@0.12.0)(@gasboost/sheetorm@4.0.0(zod@4.6.7))
+        version: 0.5.1(@gasboost/auth@0.12.0)(@gasboost/sheetorm@4.1.0(zod@4.6.7))
       '@gasboost/bootstrap':
         specifier: ^0.5.0
         version: 0.5.0(@gasboost/auth@0.12.0)(react@19.3.1)
@@ -45,8 +45,8 @@ importers:
         specifier: ^0.4.3
         version: 0.4.3(react@19.3.1)
       '@gasboost/sheetorm':
-        specifier: ^4.0.0
-        version: 4.0.0(zod@4.6.7)
+        specifier: ^4.1.0
+        version: 4.1.0(zod@4.6.7)
       '@gasboost/table':
         specifier: ^0.2.0
         version: 0.2.0(zod@4.6.7)
@@ -552,8 +552,8 @@ packages:
     peerDependencies:
       zod: ^4.5.4
 
-  '@gasboost/sheetorm@4.0.0':
-    resolution: {integrity: sha512-QE+qhK4nFFCMwqDS87AyPlfBvRSUoR950fxix7qQAfULmBMVtX3RRhj2gciHVsUipPyqrRlPmcAbcrze683O0Q==}
+  '@gasboost/sheetorm@4.1.0':
+    resolution: {integrity: sha512-KaijuB4Ps5y1sowDSiFtIzPHzd2CwFeBeHNf8/AZyT0xqNpNYzKogEaRrTyggntIJSEZlCAT796vIxO+26IYNw==}
     peerDependencies:
       zod: ^4.5.4
 
@@ -5045,10 +5045,10 @@ snapshots:
     optionalDependencies:
       '@gasboost/client': 0.7.0
 
-  '@gasboost/auth-sheetorm@0.5.1(@gasboost/auth@0.12.0)(@gasboost/sheetorm@4.0.0(zod@4.6.7))':
+  '@gasboost/auth-sheetorm@0.5.1(@gasboost/auth@0.12.0)(@gasboost/sheetorm@4.1.0(zod@4.6.7))':
     dependencies:
       '@gasboost/auth': 0.12.0
-      '@gasboost/sheetorm': 4.0.0(zod@4.6.7)
+      '@gasboost/sheetorm': 4.1.0(zod@4.6.7)
       zod: 4.6.7
 
   '@gasboost/auth@0.12.0':
@@ -5150,7 +5150,7 @@ snapshots:
       '@gasboost/table': 0.1.0(zod@4.6.7)
       zod: 4.6.7
 
-  '@gasboost/sheetorm@4.0.0(zod@4.6.7)':
+  '@gasboost/sheetorm@4.1.0(zod@4.6.7)':
     dependencies:
       '@gasboost/query': 1.2.0(zod@4.6.7)
       '@gasboost/rls': 0.3.1(zod@4.6.7)

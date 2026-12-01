@@ -1,21 +1,33 @@
-import { AppsScript, type InferAppsScript } from "@gasboost/app";
+import {
+  AppsScript,
+  type AppsScriptMiddleware,
+  type InferAppsScript,
+} from "@gasboost/app";
 import {
   authErrorHandler,
   authentication,
   authorization,
   handlers,
 } from "@gasboost/auth-app";
+import { asValue } from "awilix";
 import {
   employeeManagement,
   officeManagement,
   organizationManagement,
   positionManagement,
 } from "../shared/policy";
-import { auth, authorization as authorizationService } from "./lib/auth";
+import { authorizationTables } from "../shared/tables";
+import { employeeTable } from "./infrastructure/employeeTable";
+import { officeTable } from "./infrastructure/officeTable";
+import { organizationTable } from "./infrastructure/organizationTable";
+import { positionTable } from "./infrastructure/positionTable";
+import { auth, createAuthorizationServices } from "./lib/auth";
 import { bootstrap } from "./lib/bootstrap";
+import { createDB } from "./lib/db";
 import { templateValue } from "./lib/templateValue";
 import { diMiddleware } from "./presentation/diMiddleware";
 import {
+  type ManagementState,
   requireManagementAccess,
   staffingErrors,
 } from "./presentation/managementMiddleware";
@@ -46,23 +58,53 @@ import {
   updateEmployee,
 } from "./presentation/StaffingRpc";
 
-const organizationAuthorization = authorization(
-  authorizationService,
+const preloadStaffing: AppsScriptMiddleware<ManagementState> = async (
+  context,
+  next,
+) => {
+  const db = createDB();
+  const scope = context.state.get("container").createScope();
+  scope.register({
+    db: asValue(db),
+    authorizationServices: asValue(createAuthorizationServices(db)),
+  });
+  context.state.set("container", scope);
+  try {
+    db.preload([
+      authorizationTables.role.name,
+      authorizationTables.permission.name,
+      employeeTable.name,
+      organizationTable.name,
+      officeTable.name,
+      positionTable.name,
+    ]);
+    return await next();
+  } finally {
+    db.clearPreload();
+  }
+};
+
+const managementAuthorization =
+  (
+    requirement:
+      | typeof organizationManagement
+      | typeof employeeManagement
+      | typeof officeManagement
+      | typeof positionManagement,
+  ): AppsScriptMiddleware<ManagementState> =>
+  (context, next) => {
+    const services = context.state
+      .get("container")
+      .resolve("authorizationServices");
+    return authorization(services.authorization, requirement)(context, next);
+  };
+
+const organizationAuthorization = managementAuthorization(
   organizationManagement,
 );
-const employeeAuthorization = authorization(
-  authorizationService,
-  employeeManagement,
-);
-
-const officeAuthorization = authorization(
-  authorizationService,
-  officeManagement,
-);
-const positionAuthorization = authorization(
-  authorizationService,
-  positionManagement,
-);
+const employeeAuthorization = managementAuthorization(employeeManagement);
+const officeAuthorization = managementAuthorization(officeManagement);
+const positionAuthorization = managementAuthorization(positionManagement);
 
 const app = new AppsScript()
   .get((request) => {
@@ -113,6 +155,7 @@ const app = new AppsScript()
     requireManagementAccess,
   ])
   .call("listOrganizations", listOrganizations, [
+    preloadStaffing,
     organizationAuthorization,
     requireManagementAccess,
   ])
@@ -135,6 +178,7 @@ const app = new AppsScript()
     requireManagementAccess,
   ])
   .call("listEmployees", listEmployees, [
+    preloadStaffing,
     employeeAuthorization,
     requireManagementAccess,
   ])

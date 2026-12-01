@@ -1,5 +1,6 @@
 import { authPattern } from "@gasboost/auth";
 import { AUTH_ERROR_CODES } from "@gasboost/auth/errors";
+import { SheetDB } from "@gasboost/sheetorm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Employee } from "../../src/backend/domain/Employee";
 import { Organization } from "../../src/backend/domain/Organization";
@@ -9,8 +10,9 @@ import { auth, authorization, repository } from "../../src/backend/lib/auth";
 import { db } from "../../src/backend/lib/db";
 import { container } from "../../src/backend/lib/di";
 import { bootstrapAdministratorIdProperty } from "../../src/backend/lib/ManagementEligibility";
-import { sheetGateway } from "../../src/backend/lib/sheets";
+import { sheetGateway, spreadsheetId } from "../../src/backend/lib/sheets";
 import app from "../../src/backend/main";
+import { authorizationTables } from "../../src/shared/tables";
 import { asGoogleAccount, signIn, signInExisting } from "../mocks/signIn";
 
 const organizations = container.resolve("organizationRepository");
@@ -80,6 +82,76 @@ async function setup() {
   }
   return { ...actor, officeId, positionId, person, createOrganization, hire };
 }
+
+describe.each(["listOrganizations", "listEmployees"] as const)("%s", (rpc) => {
+  it("reads six tables in one batch without a write transaction for each concurrent request", async () => {
+    const admin = await setup();
+    const department = await admin.createOrganization("総務部");
+    const employee = await signIn("総務担当者");
+    using read = vi.spyOn(sheetGateway, "read");
+    using readMany = vi.spyOn(sheetGateway, "readMany");
+    using transaction = vi.spyOn(SheetDB.prototype, "transaction");
+    using clearPreload = vi.spyOn(SheetDB.prototype, "clearPreload");
+
+    const results = await Promise.all([
+      app.dispatch(rpc, undefined, admin.metadata),
+      app.dispatch(rpc, undefined, employee.metadata),
+    ]);
+
+    const tables = [
+      authorizationTables.role.name,
+      authorizationTables.permission.name,
+      "employees",
+      "organizations",
+      "offices",
+      "positions",
+    ].map((sheetName) => ({ sheetName, dbId: spreadsheetId }));
+    expect(readMany.mock.calls).toEqual([[tables], [tables]]);
+    expect(read).not.toHaveBeenCalled();
+    expect(transaction).not.toHaveBeenCalled();
+    expect(clearPreload).toHaveBeenCalledTimes(2);
+    expect(clearPreload.mock.contexts[0]).not.toBe(
+      clearPreload.mock.contexts[1],
+    );
+    for (const result of results) {
+      expect(JSON.parse(result.contents)).toMatchObject({
+        organizations: [{ id: department.id, name: "総務部" }],
+        employees: expect.arrayContaining([
+          expect.objectContaining({
+            userId: employee.userId,
+            status: "active",
+          }),
+        ]),
+        offices: [{ id: admin.officeId, name: "本社", status: "active" }],
+        positions: [
+          {
+            id: admin.positionId,
+            name: "担当",
+            status: "active",
+            isPresident: false,
+          },
+        ],
+      });
+    }
+  });
+
+  it("skips preload before authentication and clears it after a permission denial", async () => {
+    const { metadata } = await signIn();
+    using readMany = vi.spyOn(sheetGateway, "readMany");
+    using clearPreload = vi.spyOn(SheetDB.prototype, "clearPreload");
+
+    await expect(app.dispatch(rpc, undefined)).rejects.toThrow(
+      AUTH_ERROR_CODES.UNAUTHORIZED,
+    );
+    expect(readMany).not.toHaveBeenCalled();
+
+    await expect(app.dispatch(rpc, undefined, metadata)).rejects.toThrow(
+      AUTH_ERROR_CODES.FORBIDDEN,
+    );
+    expect(readMany).toHaveBeenCalledTimes(1);
+    expect(clearPreload).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe("Organization and Employee", () => {
   it("enforces the two-level hierarchy and preserves organization history", () => {
