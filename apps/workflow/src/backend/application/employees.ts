@@ -27,11 +27,10 @@ export class ListEmployees {
     private readonly employees: EmployeeRepository,
     private readonly organizations: OrganizationRepository,
     private readonly staffing: Staffing,
-    private readonly transaction: Transaction,
   ) {}
 
-  execute(actorId: string) {
-    return this.transaction(actorId, () => ({
+  execute() {
+    return {
       employees: this.employees
         .find({})
         .map(
@@ -66,7 +65,7 @@ export class ListEmployees {
           status,
         })),
       ...this.staffing.assignmentOptions(),
-    }));
+    };
   }
 }
 

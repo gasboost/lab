@@ -41,11 +41,12 @@ import { SheetEmployeeRepository } from "../infrastructure/SheetEmployeeReposito
 import { SheetOfficeRepository } from "../infrastructure/SheetOfficeRepository";
 import { SheetOrganizationRepository } from "../infrastructure/SheetOrganizationRepository";
 import { SheetPositionRepository } from "../infrastructure/SheetPositionRepository";
-import { auth, repository } from "./auth";
+import { auth, authorizationServices, repository } from "./auth";
 import { type DB, db } from "./db";
 
 type Dependencies = {
   db: DB;
+  authorizationServices: typeof authorizationServices;
   employeeRepository: EmployeeRepository;
   organizationRepository: OrganizationRepository;
   staffing: Staffing;
@@ -81,6 +82,7 @@ export const container = createContainer<Dependencies>({
 
 container.register({
   db: asValue(db),
+  authorizationServices: asValue(authorizationServices),
   employeeAccounts: asFunction(
     () =>
       new AppsScriptEmployeeAccounts(
@@ -90,10 +92,10 @@ container.register({
   ).singleton(),
   employeeRepository: asFunction(
     ({ db }: Dependencies) => new SheetEmployeeRepository(db),
-  ).singleton(),
+  ).scoped(),
   organizationRepository: asFunction(
     ({ db }: Dependencies) => new SheetOrganizationRepository(db),
-  ).singleton(),
+  ).scoped(),
   staffing: asFunction(
     ({
       organizationRepository,
@@ -107,7 +109,7 @@ container.register({
         officeRepository,
         positionRepository,
       ),
-  ).singleton(),
+  ).scoped(),
   staffingTransaction: asFunction(
     ({ db, employeeRepository }: Dependencies): Transaction =>
       (actorId, work) =>
@@ -127,19 +129,13 @@ container.register({
         }),
   ).singleton(),
   listOrganizations: asFunction(
-    ({
-      organizationRepository,
-      employeeRepository,
-      staffing,
-      staffingTransaction,
-    }: Dependencies) =>
+    ({ organizationRepository, employeeRepository, staffing }: Dependencies) =>
       new ListOrganizations(
         organizationRepository,
         employeeRepository,
         staffing,
-        staffingTransaction,
       ),
-  ).singleton(),
+  ).scoped(),
   createOrganization: asFunction(
     ({
       organizationRepository,
@@ -190,19 +186,9 @@ container.register({
       ),
   ).singleton(),
   listEmployees: asFunction(
-    ({
-      employeeRepository,
-      organizationRepository,
-      staffing,
-      staffingTransaction,
-    }: Dependencies) =>
-      new ListEmployees(
-        employeeRepository,
-        organizationRepository,
-        staffing,
-        staffingTransaction,
-      ),
-  ).singleton(),
+    ({ employeeRepository, organizationRepository, staffing }: Dependencies) =>
+      new ListEmployees(employeeRepository, organizationRepository, staffing),
+  ).scoped(),
   createEmployee: asFunction(
     ({
       employeeRepository,
@@ -260,7 +246,7 @@ container.register({
 
   officeRepository: asFunction(
     ({ db }: Dependencies) => new SheetOfficeRepository(db),
-  ).singleton(),
+  ).scoped(),
   listOffices: asFunction(
     ({ officeRepository }: Dependencies) => new ListOffices(officeRepository),
   ).singleton(),
@@ -290,7 +276,7 @@ container.register({
   ).singleton(),
   positionRepository: asFunction(
     ({ db }: Dependencies) => new SheetPositionRepository(db),
-  ).singleton(),
+  ).scoped(),
   listPositions: asFunction(
     ({ positionRepository }: Dependencies) =>
       new ListPositions(positionRepository),

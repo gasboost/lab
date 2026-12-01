@@ -95,10 +95,7 @@ const invalidInput = {
 };
 
 export function listOrganizations(_input: undefined, context: StaffingContext) {
-  return context.state
-    .get("container")
-    .resolve("listOrganizations")
-    .execute(context.state.get("session").userId);
+  return context.state.get("container").resolve("listOrganizations").execute();
 }
 
 export function createOrganization(
@@ -114,10 +111,7 @@ export function createOrganization(
 }
 
 export function listEmployees(_input: undefined, context: StaffingContext) {
-  return context.state
-    .get("container")
-    .resolve("listEmployees")
-    .execute(context.state.get("session").userId);
+  return context.state.get("container").resolve("listEmployees").execute();
 }
 
 export function createEmployee(
