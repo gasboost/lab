@@ -231,6 +231,17 @@ export function definitionErrors(definition: RequestFormDefinition) {
         if (min !== undefined && max !== undefined && min > max)
           issue("最小値は最大値以下にしてください。");
       }
+      if (field.required || field.requiredWhen) {
+        if (textFields.includes(field.type) && field.maxLength === 0) {
+          issue("必須項目の最大文字数は1以上にしてください。");
+        }
+        if (
+          (field.type === "file" || field.type === "repeat") &&
+          field.maxCount === 0
+        ) {
+          issue("必須項目の最大件数は1以上にしてください。");
+        }
+      }
       if (
         field.type === "integer" &&
         [field.minNumber, field.maxNumber].some(

@@ -1,4 +1,7 @@
-import type { RequestFormDefinition } from "../../shared/requestForm";
+import {
+  type RequestFormDefinition,
+  referenceTypes,
+} from "../../shared/requestForm";
 import { definitionErrors } from "../../shared/requestFormRules";
 import { RequestForm, RequestFormError } from "../domain/RequestForm";
 import type { EmployeeRepository } from "./employees";
@@ -58,10 +61,10 @@ export class ListRequestForms {
     return {
       forms: this.forms.repository
         .find({})
-        .map(({ id, draft, published, revision, status }) => ({
+        .map(({ id, draftName, publishedName, revision, status }) => ({
           id,
-          name: draft.name,
-          publishedName: published?.name ?? null,
+          name: draftName,
+          publishedName,
           revision,
           status,
         })),
@@ -144,28 +147,61 @@ export class DuplicateRequestForm {
 export class RequestFormPublication {
   constructor(
     readonly forms: RequestForms,
+    private readonly employees: EmployeeRepository,
+    private readonly organizations: OrganizationRepository,
+    private readonly offices: OfficeRepository,
     private readonly positions: PositionRepository,
   ) {}
 
   save(form: RequestForm) {
-    this.forms.checkName(form.draft.name, form.id);
+    this.forms.checkName(form.draftName, form.id);
     const fields = form.draft.fields.flatMap((field) =>
       field.type === "repeat" ? field.children : [field],
     );
     const selectedPositions = fields.flatMap(({ reference }) =>
       reference?.scope === "position" ? [reference.positionId] : [],
     );
-    if (selectedPositions.length) {
-      const active = new Set(
+    const activeEntries = {
+      employee: () =>
+        this.employees
+          .find({})
+          .flatMap(({ userId, status }) =>
+            status === "active" ? [userId] : [],
+          ),
+      organization: () =>
+        this.organizations
+          .find({})
+          .flatMap(({ id, status }) => (status === "active" ? [id] : [])),
+      office: () =>
+        this.offices
+          .find({})
+          .flatMap(({ id, status }) => (status === "active" ? [id] : [])),
+      position: () =>
         this.positions
           .find({})
-          .filter(({ status }) => status === "active")
-          .map(({ id }) => id),
+          .flatMap(({ id, status }) => (status === "active" ? [id] : [])),
+    };
+    for (const type of referenceTypes) {
+      const defaults = fields.filter(
+        (field) => field.type === type && typeof field.initial === "string",
       );
-      if (selectedPositions.some((positionId) => !active.has(positionId))) {
+      const scopes = type === "position" ? selectedPositions : [];
+      if (!defaults.length && !scopes.length) continue;
+
+      const active = new Set(activeEntries[type]());
+      if (scopes.some((positionId) => !active.has(positionId))) {
         throw new RequestFormError(
           "INVALID_REQUEST_FORM_DEFINITION",
           "社員参照の対象には有効な役職を指定してください。",
+        );
+      }
+      const invalidDefault = defaults.find(
+        ({ initial }) => typeof initial === "string" && !active.has(initial),
+      );
+      if (invalidDefault) {
+        throw new RequestFormError(
+          "INVALID_REQUEST_FORM_DEFINITION",
+          `${invalidDefault.label}：初期値には有効なマスタを指定してください。`,
         );
       }
     }
@@ -324,6 +360,34 @@ export class PreviewRequestForm {
           break;
       }
     }
-    return { options, today: this.today() };
+    const isActive = {
+      employee: (id: string) =>
+        employees.some(
+          ({ userId, status }) => userId === id && status === "active",
+        ),
+      organization: (value: string) =>
+        organizations.some(
+          ({ id, status }) => id === value && status === "active",
+        ),
+      office: (value: string) =>
+        offices.some(({ id, status }) => id === value && status === "active"),
+      position: (value: string) =>
+        positions.some(({ id, status }) => id === value && status === "active"),
+    };
+    const unavailableInitials: Record<string, "inactive" | "outOfScope"> = {};
+    for (const field of fields) {
+      const type = referenceTypes.find((type) => type === field.type);
+      const initial = field.initial;
+      if (
+        type &&
+        typeof initial === "string" &&
+        !options[field.id]?.some(({ id }) => id === initial)
+      ) {
+        unavailableInitials[field.id] = isActive[type](initial)
+          ? "outOfScope"
+          : "inactive";
+      }
+    }
+    return { options, unavailableInitials, today: this.today() };
   }
 }

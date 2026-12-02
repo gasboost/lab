@@ -18,6 +18,7 @@ import app from "../../src/backend/main";
 import type {
   ChildField,
   FieldType,
+  FormField,
   RequestFormDefinition,
 } from "../../src/shared/requestForm";
 import { signIn } from "../mocks/signIn";
@@ -89,6 +90,42 @@ describe("申請フォームの状態遷移", () => {
     expect(form.published).toEqual(first);
     form.publish(id());
     expect(form).toMatchObject({ status: "published", published: next });
+  });
+  it("下書き・公開済み定義の受け渡しでネストした可変参照を共有しない", () => {
+    const choice = field("select", "区分", { options: ["全日", "半日"] });
+    const detail: Extract<FormField, { type: "repeat" }> = {
+      id: id(),
+      type: "repeat",
+      label: "明細",
+      description: "",
+      required: false,
+      children: [choice],
+    };
+    const source = { name: "原本", fields: [detail] };
+    const expected = structuredClone(source);
+    const form = new RequestForm(id(), source, id());
+    choice.options?.push("対象外");
+    detail.children.push(field("text", "追加"));
+    source.fields.pop();
+    expect(form.draft).toEqual(expected);
+
+    form.publish(id());
+    const draft = form.draft;
+    draft.name = "別名";
+    if (draft.fields[0]?.type === "repeat") {
+      draft.fields[0].children[0]?.options?.push("変更");
+      draft.fields[0].children.pop();
+    }
+    const published = form.published;
+    published?.fields.pop();
+    expect(form.draft).toEqual(expected);
+    expect(form.published).toEqual(expected);
+
+    const updated = { ...structuredClone(expected), name: "改訂" };
+    form.edit(updated, id());
+    updated.fields.pop();
+    expect(form.draft.fields).toHaveLength(1);
+    expect(form.published).toEqual(expected);
   });
 });
 
@@ -175,6 +212,87 @@ describe("申請フォームの保存とユースケース", () => {
     });
   });
 
+  it.each(["employee", "organization", "office", "position"] as const)(
+    "%s 参照の初期値は実在する有効なマスタに限り公開できる",
+    async (type) => {
+      const { userId } = await signIn("総務担当者");
+      const officeId = id();
+      const organizationId = id();
+      const positionId = id();
+      const employeeId = id();
+      rows.offices.push(officeId);
+      rows.organizations.push(organizationId);
+      rows.positions.push(positionId);
+      rows.employees.push(employeeId);
+
+      const office = new Office(officeId, "本社");
+      const organization = new Organization(
+        organizationId,
+        "総務部",
+        "department",
+        null,
+        userId,
+      );
+      const position = new Position(positionId, "主任", false);
+      const employee = new Employee(
+        employeeId,
+        { employeeNumber: "123", name: "担当者", email: "staff@example.test" },
+        { officeId, organizationId, positionId },
+      );
+      const masters = { employee, organization, office, position };
+      const writeMaster = {
+        employee: () => container.resolve("employeeRepository").save(employee),
+        organization: () =>
+          container.resolve("organizationRepository").save(organization),
+        office: () => container.resolve("officeRepository").save(office),
+        position: () => container.resolve("positionRepository").save(position),
+      }[type];
+      const activeId = {
+        employee: employeeId,
+        organization: organizationId,
+        office: officeId,
+        position: positionId,
+      }[type];
+      const reference = field(type, "マスタ参照", { initial: id() });
+      const repeat: Extract<FormField, { type: "repeat" }> = {
+        id: id(),
+        label: "明細",
+        type: "repeat",
+        description: "",
+        required: false,
+        children: [reference],
+      };
+      const definition = { name: "マスタ初期値", fields: [repeat] };
+      writeMaster();
+      const created = container
+        .resolve("createRequestForm")
+        .execute(definition, userId);
+      const publish = container.resolve("publishRequestForm");
+      expect(() => publish.execute(created, userId)).toThrow(
+        "初期値には有効なマスタ",
+      );
+      const valid = {
+        ...definition,
+        fields: [
+          { ...repeat, children: [{ ...reference, initial: activeId }] },
+        ],
+      };
+      const edited = container
+        .resolve("editRequestForm")
+        .execute({ ...created, definition: valid }, userId);
+      const published = publish.execute(edited, userId);
+      masters[type].retire();
+      writeMaster();
+
+      expect(() => publish.execute(published, userId)).toThrow(
+        "初期値には有効なマスタ",
+      );
+      const stored = container.resolve("getRequestForm").execute(published.id);
+      expect(stored.published).toEqual(valid);
+      expect(stored.revision).toBe(published.revision);
+    },
+  );
+
   it("有効なマスタのみから、本人と同じ拠点・組織や指定役職を選択できる", async () => {
     const { userId } = await signIn("総務担当者");
     const employees = container.resolve("employeeRepository");
@@ -231,7 +349,11 @@ describe("申請フォームの保存とユースケース", () => {
     }
     const coworker = employee("同僚", { ...other, officeId, organizationId });
     const colleague = employee("別拠点", { ...other, positionId });
-    employee("退職者", { officeId, organizationId, positionId }, "retired");
+    const formerEmployee = employee(
+      "退職者",
+      { officeId, organizationId, positionId },
+      "retired",
+    );
 
     const employeeFields = [
       field("employee", "全員"),
@@ -249,16 +371,32 @@ describe("申請フォームの保存とユースケース", () => {
       field(type, "全件"),
       field(type, "本人と同じ", { reference: { scope: "own" } }),
     ]);
+    const inactiveDefault = field("employee", "退職者の初期値", {
+      initial: formerEmployee,
+    });
+    const outOfScopeDefault = field("employee", "別拠点の初期値", {
+      initial: colleague,
+      reference: { scope: "sameOffice" },
+    });
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-02T16:10:00Z"));
     const result = container.resolve("previewRequestForm").execute(
       {
         name: "社員参照",
-        fields: [...employeeFields, ...masterFields],
+        fields: [
+          ...employeeFields,
+          ...masterFields,
+          inactiveDefault,
+          outOfScopeDefault,
+        ],
       },
       userId,
     );
     expect(result.today).toBe("2026-12-03");
+    expect(result.unavailableInitials).toEqual({
+      [inactiveDefault.id]: "inactive",
+      [outOfScopeDefault.id]: "outOfScope",
+    });
     const optionIds = (fields: ChildField[]) =>
       fields.map(({ id }) =>
         result.options[id]?.map((option) => option.id).sort(),
@@ -369,6 +507,77 @@ describe("申請フォーム RPC", () => {
     await expect(
       app.dispatch("listRequestForms", undefined, metadata),
     ).resolves.toBeDefined();
+  });
+
+  it.each(["file", "repeat", "text", "textarea"] as const)(
+    "%s の入力を必須にしながら上限を0にした場合は、下書きだけ保存できる",
+    async (type) => {
+      const { metadata } = await signIn("総務担当者");
+      const target: FormField =
+        type === "repeat"
+          ? {
+              ...field("file", "明細", { required: true, maxCount: 0 }),
+              type,
+              children: [field("text", "品名")],
+            }
+          : field(type, "必須項目", {
+              required: true,
+              ...(type === "file" ? { maxCount: 0 } : { maxLength: 0 }),
+            });
+      const draft = { name: "制約の確認", fields: [target] };
+      const created = JSON.parse(
+        (await app.dispatch("createRequestForm", draft, metadata)).contents,
+      );
+      await expect(
+        app.dispatch("publishRequestForm", created, metadata),
+      ).rejects.toThrow("必須項目の最大");
+      const saved = JSON.parse(
+        (await app.dispatch("getRequestForm", { id: created.id }, metadata))
+          .contents,
+      );
+      expect(saved).toMatchObject({ status: "draft", draft, published: null });
+
+      const optional = { ...target, required: false };
+      const edited = JSON.parse(
+        (
+          await app.dispatch(
+            "editRequestForm",
+            {
+              ...created,
+              definition: { ...draft, fields: [optional] },
+            },
+            metadata,
+          )
+        ).contents,
+      );
+      await expect(
+        app.dispatch("publishRequestForm", edited, metadata),
+      ).resolves.toBeDefined();
+    },
+  );
+
+  it("条件付き必須の入力欄にも値を入れられる上限が必要", async () => {
+    const { metadata } = await signIn("総務担当者");
+    const source = field("boolean", "理由を入力する");
+    const target = field("textarea", "理由", {
+      maxLength: 0,
+      requiredWhen: { fieldId: source.id, equals: true },
+    });
+    const created = JSON.parse(
+      (
+        await app.dispatch(
+          "createRequestForm",
+          {
+            name: "条件付き必須",
+            fields: [source, target],
+          },
+          metadata,
+        )
+      ).contents,
+    );
+    await expect(
+      app.dispatch("publishRequestForm", created, metadata),
+    ).rejects.toThrow("必須項目の最大文字数");
   });
 
   it("型違いの制約、存在しない項目、参照の循環、ネスト明細を公開できない", async () => {

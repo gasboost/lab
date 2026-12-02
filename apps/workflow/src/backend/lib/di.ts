@@ -153,8 +153,20 @@ container.register({
     ({ requestForms }: Dependencies) => new DuplicateRequestForm(requestForms),
   ).scoped(),
   requestFormPublication: asFunction(
-    ({ requestForms, positionRepository }: Dependencies) =>
-      new RequestFormPublication(requestForms, positionRepository),
+    ({
+      requestForms,
+      employeeRepository,
+      organizationRepository,
+      officeRepository,
+      positionRepository,
+    }: Dependencies) =>
+      new RequestFormPublication(
+        requestForms,
+        employeeRepository,
+        organizationRepository,
+        officeRepository,
+        positionRepository,
+      ),
   ).scoped(),
   publishRequestForm: asFunction(
     ({ requestFormPublication }: Dependencies) =>

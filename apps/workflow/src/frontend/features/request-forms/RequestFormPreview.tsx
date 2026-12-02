@@ -1,8 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
-import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -11,6 +10,7 @@ import {
   type FormField,
   fieldValue,
   type RequestFormDefinition,
+  referenceTypes,
 } from "../../../shared/requestForm";
 import {
   compareValue,
@@ -29,19 +29,33 @@ const valuesSchema = z.record(
   z.string(),
   z.union([fieldValue, z.array(fileMetadata)]),
 );
-const rowSchema = z.object({ id: z.uuid(), values: valuesSchema });
+const rowIndex = z.number().int().nonnegative();
+const repeatSchema = z.object({
+  nextIndex: rowIndex,
+  removed: z.array(rowIndex),
+  edited: z.record(z.string(), valuesSchema),
+  initialValues: valuesSchema,
+});
 const previewSchema = z.object({
   values: valuesSchema,
-  rows: z.record(z.string(), z.array(rowSchema)),
+  rows: z.record(z.string(), repeatSchema),
 });
 type Values = z.infer<typeof valuesSchema>;
-type Row = z.infer<typeof rowSchema>;
+type RepeatRows = z.infer<typeof repeatSchema>;
+type RepeatField = Extract<FormField, { type: "repeat" }>;
+
+function rowCount(rows: RepeatRows) {
+  return rows.nextIndex - rows.removed.length;
+}
 type FileMetadata = z.infer<typeof fileMetadata>;
 
 function optionsFor(field: FormField, context: PreviewContext) {
-  return field.type === "select"
-    ? field.options?.map((option) => ({ id: option, name: option }))
-    : context.options[field.id];
+  if (field.type === "select") {
+    return field.options?.map((option) => ({ id: option, name: option }));
+  }
+  if (referenceTypes.some((type) => type === field.type)) {
+    return context.options[field.id] ?? [];
+  }
 }
 
 function initialValues(fields: FormField[], context: PreviewContext): Values {
@@ -56,16 +70,6 @@ function initialValues(fields: FormField[], context: PreviewContext): Values {
         : [[field.id, initial]];
     }),
   );
-}
-
-function newRow(
-  field: Extract<FormField, { type: "repeat" }>,
-  context: PreviewContext,
-): Row {
-  return {
-    id: crypto.randomUUID(),
-    values: initialValues(field.children, context),
-  };
 }
 
 function decimalParts(value: number) {
@@ -84,13 +88,17 @@ function multiply(left: number, right: number) {
   return Number(`${a.coefficient * b.coefficient}e${-a.scale - b.scale}`);
 }
 
-function sum(values: number[]) {
-  if (values.some((value) => !Number.isFinite(value))) return Infinity;
-  const parts = values.map(decimalParts);
+function sum(values: { value: number; count: number }[]) {
+  if (values.some(({ value }) => !Number.isFinite(value))) return Infinity;
+  const parts = values.map(({ value, count }) => ({
+    ...decimalParts(value),
+    count,
+  }));
   const scale = parts.reduce((max, part) => Math.max(max, part.scale), 0);
   const total = parts.reduce(
     (value, part) =>
-      value + part.coefficient * 10n ** BigInt(scale - part.scale),
+      value +
+      part.coefficient * BigInt(part.count) * 10n ** BigInt(scale - part.scale),
     0n,
   );
   return Number(`${total}e${-scale}`);
@@ -99,7 +107,7 @@ function sum(values: number[]) {
 function evaluated(
   fields: FormField[],
   values: Values,
-  rows: Record<string, Row[]> = {},
+  rows: Record<string, RepeatRows> = {},
 ): Values {
   const result = { ...values };
   const calculated = new Set<string>();
@@ -116,12 +124,16 @@ function evaluated(
         number = multiply(left, right);
     } else {
       const repeat = byId.get(formula.repeatId);
-      if (repeat?.type === "repeat") {
-        const parts = (rows[repeat.id] ?? []).flatMap((row) => {
-          const amount = evaluated(repeat.children, row.values)[
-            formula.childId
-          ];
-          return typeof amount === "number" ? [amount] : [];
+      const details = rows[formula.repeatId];
+      if (repeat?.type === "repeat" && details) {
+        const edited = Object.values(details.edited);
+        const uneditedCount = rowCount(details) - edited.length;
+        const entries = edited.map((values) => ({ values, count: 1 }));
+        if (uneditedCount > 0)
+          entries.push({ values: details.initialValues, count: uneditedCount });
+        const parts = entries.flatMap(({ values, count }) => {
+          const amount = evaluated(repeat.children, values)[formula.childId];
+          return typeof amount === "number" ? [{ value: amount, count }] : [];
         });
         number = sum(parts);
       }
@@ -213,8 +225,6 @@ function validate(
   }
 }
 
-const maxInitialRows = 1_000;
-
 export function RequestFormPreview({
   definition,
   context,
@@ -228,13 +238,15 @@ export function RequestFormPreview({
     rows: Object.fromEntries(
       definition.fields.flatMap((field) => {
         if (field.type !== "repeat") return [];
-        const count = Number(field.initial ?? 0);
         return [
           [
             field.id,
-            Array.from({ length: count <= maxInitialRows ? count : 0 }, () =>
-              newRow(field, context),
-            ),
+            {
+              nextIndex: Number(field.initial ?? 0),
+              removed: [],
+              edited: {},
+              initialValues: initialValues(field.children, context),
+            },
           ],
         ];
       }),
@@ -250,11 +262,15 @@ export function RequestFormPreview({
   const invalid = definition.fields.some((field) => {
     if (field.type !== "repeat")
       return Boolean(validate(field, resolved, context));
-    const detail = rows[field.id] ?? [];
+    const detail = rows[field.id];
+    if (!detail) return false;
+    const edited = Object.values(detail.edited);
+    const count = rowCount(detail);
+    if (count > edited.length) edited.push(detail.initialValues);
     return (
-      Boolean(validate(field, resolved, context, detail.length)) ||
-      detail.some((row) => {
-        const rowValues = evaluated(field.children, row.values);
+      Boolean(validate(field, resolved, context, count)) ||
+      edited.some((values) => {
+        const rowValues = evaluated(field.children, values);
         return field.children.some((child) =>
           validate(child, rowValues, context),
         );
@@ -296,87 +312,21 @@ export function RequestFormPreview({
                 />
               );
             }
-            const detail = rows[field.id] ?? [];
-            const changeRows = (updated: Row[]) =>
-              form.setValue("rows", { ...rows, [field.id]: updated });
-            const error =
-              validated && validate(field, resolved, context, detail.length);
+            const detail = rows[field.id];
             return (
-              <fieldset
-                key={field.id}
-                className="space-y-3 rounded-lg border p-4"
-              >
-                <legend className="px-1 font-medium">
-                  {field.label}
-                  {required(field, resolved) && "（必須）"}
-                </legend>
-                {field.description && (
-                  <p className="text-sm text-muted-foreground">
-                    {field.description}
-                  </p>
-                )}
-                {Number(field.initial ?? 0) > maxInitialRows && (
-                  <Alert>
-                    初期明細数が多いため、プレビューでは明細を手動で追加してください。
-                  </Alert>
-                )}
-                {detail.map((row, index) => {
-                  const rowValues = evaluated(field.children, row.values);
-                  return (
-                    <fieldset
-                      key={row.id}
-                      className="space-y-4 rounded-lg border bg-muted/30 p-3"
-                    >
-                      <legend className="px-1 text-sm">明細 {index + 1}</legend>
-                      {field.children.map((child) => (
-                        <PreviewInput
-                          key={child.id}
-                          id={`${row.id}-${child.id}`}
-                          field={child}
-                          values={rowValues}
-                          context={context}
-                          validated={validated}
-                          onChange={(value) => {
-                            const next = { ...row.values };
-                            if (value === undefined) delete next[child.id];
-                            else next[child.id] = value;
-                            changeRows(
-                              detail.map((item) =>
-                                item.id === row.id
-                                  ? { ...item, values: next }
-                                  : item,
-                              ),
-                            );
-                          }}
-                        />
-                      ))}
-                      <Button
-                        variant="outline"
-                        aria-label={`明細 ${index + 1}を削除`}
-                        onClick={() =>
-                          changeRows(detail.filter(({ id }) => id !== row.id))
-                        }
-                      >
-                        明細を削除
-                      </Button>
-                    </fieldset>
-                  );
-                })}
-                {error && (
-                  <p role="alert" className="text-sm text-destructive">
-                    {error}
-                  </p>
-                )}
-                <Button
-                  variant="outline"
-                  disabled={detail.length >= (field.maxCount ?? Infinity)}
-                  onClick={() =>
-                    changeRows([...detail, newRow(field, context)])
+              detail && (
+                <RepeatPreview
+                  key={field.id}
+                  field={field}
+                  detail={detail}
+                  rootValues={resolved}
+                  context={context}
+                  validated={validated}
+                  onChange={(updated) =>
+                    form.setValue("rows", { ...rows, [field.id]: updated })
                   }
-                >
-                  明細を追加
-                </Button>
-              </fieldset>
+                />
+              )
             );
           })}
           <Button type="submit">入力を確認</Button>
@@ -390,6 +340,151 @@ export function RequestFormPreview({
         </form>
       </CardContent>
     </Card>
+  );
+}
+
+const rowsPerPage = 20;
+
+function RepeatPreview({
+  field,
+  detail,
+  rootValues,
+  context,
+  validated,
+  onChange,
+}: {
+  field: RepeatField;
+  detail: RepeatRows;
+  rootValues: Values;
+  context: PreviewContext;
+  validated: boolean;
+  onChange: (rows: RepeatRows) => void;
+}) {
+  const [page, setPage] = useState(0);
+  const count = rowCount(detail);
+  const pages = Math.max(1, Math.ceil(count / rowsPerPage));
+  const offset = page * rowsPerPage;
+  // Keep untouched rows implicit. Deletions leave gaps in the stable row indexes.
+  let rowIndex = offset;
+  let removedIndex = 0;
+  while ((detail.removed[removedIndex] ?? Infinity) <= rowIndex) {
+    rowIndex++;
+    removedIndex++;
+  }
+  const visible = Array.from(
+    { length: Math.min(rowsPerPage, count - offset) },
+    () => {
+      const index = rowIndex++;
+      while (detail.removed[removedIndex] === rowIndex) {
+        rowIndex++;
+        removedIndex++;
+      }
+      return index;
+    },
+  );
+
+  const error = validated && validate(field, rootValues, context, count);
+  return (
+    <fieldset className="space-y-3 rounded-lg border p-4">
+      <legend className="px-1 font-medium">
+        {field.label}
+        {required(field, rootValues) && "（必須）"}
+      </legend>
+      {field.description && (
+        <p className="text-sm text-muted-foreground">{field.description}</p>
+      )}
+      {visible.map((index, position) => {
+        const ordinal = offset + position + 1;
+        const values = detail.edited[index] ?? detail.initialValues;
+        const rowValues = evaluated(field.children, values);
+        return (
+          <fieldset
+            key={index}
+            className="space-y-4 rounded-lg border bg-muted/30 p-3"
+          >
+            <legend className="px-1 text-sm">明細 {ordinal}</legend>
+            {field.children.map((child) => (
+              <PreviewInput
+                key={child.id}
+                id={`${field.id}-${index}-${child.id}`}
+                field={child}
+                values={rowValues}
+                context={context}
+                validated={validated}
+                onChange={(value) => {
+                  const next = { ...values };
+                  if (value === undefined) delete next[child.id];
+                  else next[child.id] = value;
+                  onChange({
+                    ...detail,
+                    edited: { ...detail.edited, [index]: next },
+                  });
+                }}
+              />
+            ))}
+            <Button
+              variant="outline"
+              aria-label={`明細 ${ordinal}を削除`}
+              onClick={() => {
+                const edited = { ...detail.edited };
+                delete edited[index];
+                const removed = [...detail.removed, index].sort(
+                  (left, right) => left - right,
+                );
+                setPage(
+                  Math.min(
+                    page,
+                    Math.max(0, Math.floor((count - 2) / rowsPerPage)),
+                  ),
+                );
+                onChange({ ...detail, removed, edited });
+              }}
+            >
+              明細を削除
+            </Button>
+          </fieldset>
+        );
+      })}
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      {(pages > 1 || page > 0) && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            disabled={page === 0}
+            onClick={() => setPage(page - 1)}
+          >
+            前のページ
+          </Button>
+          <span role="status" className="text-sm">
+            全{count}件 · {page + 1} / {pages}ページ
+          </span>
+          <Button
+            variant="outline"
+            disabled={page + 1 >= pages}
+            onClick={() => setPage(page + 1)}
+          >
+            次のページ
+          </Button>
+        </div>
+      )}
+      <Button
+        variant="outline"
+        disabled={
+          count >= (field.maxCount ?? Infinity) ||
+          detail.nextIndex === Number.MAX_SAFE_INTEGER
+        }
+        onClick={() => {
+          onChange({ ...detail, nextIndex: detail.nextIndex + 1 });
+          setPage(Math.floor(count / rowsPerPage));
+        }}
+      >
+        明細を追加
+      </Button>
+    </fieldset>
   );
 }
 
@@ -408,11 +503,19 @@ function PreviewInput({
   validated: boolean;
   onChange: (value: Values[string] | undefined) => void;
 }) {
+  const fileInput = useRef<HTMLInputElement>(null);
   const value = values[field.id];
   const error = validated && validate(field, values, context);
   const needed = required(field, values);
   const label = field.label;
   const options = optionsFor(field, context);
+  const unavailableInitial = context.unavailableInitials[field.id];
+  const initialWarning =
+    unavailableInitial === "inactive"
+      ? "設定された初期値は、現在のマスタで利用できません。"
+      : unavailableInitial === "outOfScope"
+        ? "設定された初期値は、この申請者の選択範囲に含まれていません。"
+        : undefined;
   const category = valueCategory(field.type);
   const control = {
     id: `preview-${id}`,
@@ -422,6 +525,7 @@ function PreviewInput({
       [
         field.description ? `preview-description-${id}` : "",
         error ? `preview-error-${id}` : "",
+        initialWarning ? `preview-initial-${id}` : "",
       ]
         .filter(Boolean)
         .join(" ") || undefined,
@@ -448,6 +552,7 @@ function PreviewInput({
     input = (
       <Input
         {...control}
+        ref={fileInput}
         type="file"
         accept={field.formats?.join(",")}
         multiple={field.maxCount !== 1}
@@ -542,6 +647,29 @@ function PreviewInput({
         </p>
       )}
       {input}
+      {initialWarning && (
+        <p
+          id={`preview-initial-${id}`}
+          className="text-sm text-muted-foreground"
+        >
+          {initialWarning}
+        </p>
+      )}
+      {field.type === "file" && Array.isArray(value) && value.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span>選択中 {value.map(({ name }) => name).join("、")}</span>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              if (fileInput.current) fileInput.current.value = "";
+              onChange(undefined);
+            }}
+          >
+            添付をクリア
+          </Button>
+        </div>
+      )}
       {error && (
         <p
           id={`preview-error-${id}`}

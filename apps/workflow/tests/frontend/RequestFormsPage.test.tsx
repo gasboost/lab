@@ -78,7 +78,7 @@ beforeEach(() => {
   api.previewRequestForm.mockImplementation(
     async (definition: RequestFormDefinition) => {
       expect(definitionErrors(definition)).toEqual([]);
-      return { options: {}, today: day };
+      return { options: {}, unavailableInitials: {}, today: day };
     },
   );
 });
@@ -422,4 +422,97 @@ it("公開に失敗すると管理操作のエラーを表示する", async () =
     id: draft.id,
     revision: draft.revision,
   });
+});
+
+it.each([
+  ["inactive", "設定された初期値は、現在のマスタで利用できません。"],
+  [
+    "outOfScope",
+    "設定された初期値は、この申請者の選択範囲に含まれていません。",
+  ],
+] as const)(
+  "%s の参照初期値は空欄になり、その理由が項目に関連付けられる",
+  async (reason, message) => {
+    const initial = crypto.randomUUID();
+    const alternate = crypto.randomUUID();
+    const reference = field("担当者", "employee", {
+      initial,
+      reference: { scope: "sameOffice" },
+    });
+    savedForm({ name: "担当者指定", fields: [reference] });
+    api.previewRequestForm.mockResolvedValue({
+      today: day,
+      options: {
+        [reference.id]: [{ id: alternate, name: "同じ拠点の社員" }],
+      },
+      unavailableInitials: { [reference.id]: reason },
+    });
+    const user = openApp();
+    await user.click(await screen.findByRole("button", { name: "開く・編集" }));
+    await user.click(
+      await screen.findByRole("button", { name: "下書きをプレビュー" }),
+    );
+    const input = await screen.findByLabelText("担当者");
+    expect(input).toHaveProperty("value", "");
+    const warning = screen.getByText(message);
+    expect(input.getAttribute("aria-describedby")?.split(" ")).toContain(
+      warning.id,
+    );
+    await user.selectOptions(input, alternate);
+    expect(input).toHaveProperty("value", alternate);
+  },
+);
+
+it("1,000件を超える初期明細を保持し、別ページの編集と削除を合計に反映する", async () => {
+  const repeatId = crypto.randomUUID();
+  savedForm({
+    name: "多数の購入明細",
+    fields: [
+      {
+        id: repeatId,
+        type: "repeat",
+        label: "購入明細",
+        required: true,
+        description: "",
+        initial: 1001,
+        children: [{ ...quantity, required: true }, unitPrice, amount],
+      },
+      field("総額", "calculation", {
+        formula: { operation: "sum", repeatId, childId: amount.id },
+      }),
+    ],
+  });
+  const user = openApp();
+  await user.click(await screen.findByRole("button", { name: "開く・編集" }));
+  await user.click(
+    await screen.findByRole("button", { name: "下書きをプレビュー" }),
+  );
+  const total = await screen.findByLabelText("総額");
+  expect(total.textContent).toBe("200.2");
+  expect(screen.getByText("全1001件 · 1 / 51ページ")).toBeDefined();
+  expect(
+    screen.getAllByRole("button", { name: /明細 \d+を削除/ }),
+  ).toHaveLength(20);
+  const first = within(
+    screen.getByRole("group", { name: "明細 1" }),
+  ).getByLabelText("数量");
+  fireEvent.change(first, { target: { value: "6" } });
+  expect(total.textContent).toBe("200.6");
+
+  await user.click(screen.getByRole("button", { name: "次のページ" }));
+  expect(screen.queryByRole("group", { name: "明細 1" })).toBeNull();
+  expect(screen.getByRole("group", { name: "明細 21" })).toBeDefined();
+  await user.click(screen.getByRole("button", { name: "明細 21を削除" }));
+  expect(total.textContent).toBe("200.4");
+  expect(screen.getByText("全1000件 · 2 / 50ページ")).toBeDefined();
+
+  await user.click(screen.getByRole("button", { name: "前のページ" }));
+  const restored = within(
+    screen.getByRole("group", { name: "明細 1" }),
+  ).getByLabelText("数量");
+  expect(restored).toHaveProperty("value", "6");
+  fireEvent.change(restored, { target: { value: "" } });
+  await user.click(screen.getByRole("button", { name: "次のページ" }));
+  await user.click(screen.getByRole("button", { name: "入力を確認" }));
+  expect(await screen.findByText("入力内容を確認してください。")).toBeDefined();
 });

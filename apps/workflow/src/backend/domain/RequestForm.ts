@@ -1,4 +1,6 @@
 import type {
+  ChildField,
+  FormField,
   RequestFormDefinition,
   RequestFormStatus,
 } from "../../shared/requestForm";
@@ -14,21 +16,69 @@ export class RequestFormError extends Error {
   }
 }
 
+class DefinitionSnapshot {
+  private readonly definition: RequestFormDefinition;
+
+  constructor({ name, fields }: RequestFormDefinition) {
+    this.definition = {
+      name,
+      fields: fields.map((field) => this.copyField(field)),
+    };
+  }
+
+  get name() {
+    return this.definition.name;
+  }
+
+  read() {
+    return new DefinitionSnapshot(this.definition).definition;
+  }
+
+  copyField(field: ChildField): ChildField;
+  copyField(field: FormField): FormField;
+  copyField(field: FormField): FormField {
+    const copy = { ...field };
+    if (copy.options) copy.options = [...copy.options];
+    if (copy.formats) copy.formats = [...copy.formats];
+    if (copy.compare) copy.compare = { ...copy.compare };
+    if (copy.requiredWhen) copy.requiredWhen = { ...copy.requiredWhen };
+    if (copy.reference) copy.reference = { ...copy.reference };
+    if (copy.formula) copy.formula = { ...copy.formula };
+    if (copy.type === "repeat")
+      copy.children = copy.children.map((child) => this.copyField(child));
+    return copy;
+  }
+}
+
 export class RequestForm {
+  private workingDefinition: DefinitionSnapshot;
+  private liveDefinition: DefinitionSnapshot | null;
+
   constructor(
     readonly id: string,
-    private workingDefinition: RequestFormDefinition,
+    draft: RequestFormDefinition,
     private currentRevision: string,
-    private liveDefinition: RequestFormDefinition | null = null,
+    published: RequestFormDefinition | null = null,
     private currentStatus: RequestFormStatus = "draft",
-  ) {}
+  ) {
+    this.workingDefinition = new DefinitionSnapshot(draft);
+    this.liveDefinition = published && new DefinitionSnapshot(published);
+  }
 
   get draft() {
-    return this.workingDefinition;
+    return this.workingDefinition.read();
   }
 
   get published() {
-    return this.liveDefinition;
+    return this.liveDefinition?.read() ?? null;
+  }
+
+  get draftName() {
+    return this.workingDefinition.name;
+  }
+
+  get publishedName() {
+    return this.liveDefinition?.name ?? null;
   }
 
   get status() {
@@ -42,7 +92,7 @@ export class RequestForm {
   occupiesName(name: string) {
     return (
       this.status !== "retired" &&
-      (this.draft.name === name || this.published?.name === name)
+      (this.draftName === name || this.publishedName === name)
     );
   }
 
@@ -56,7 +106,7 @@ export class RequestForm {
   }
 
   edit(definition: RequestFormDefinition, revision: string) {
-    this.workingDefinition = definition;
+    this.workingDefinition = new DefinitionSnapshot(definition);
     this.currentRevision = revision;
   }
 
@@ -65,19 +115,20 @@ export class RequestForm {
   }
 
   publish(revision: string) {
-    if (!this.draft.fields.length) {
+    const draft = this.draft;
+    if (!draft.fields.length) {
       throw new RequestFormError(
         "EMPTY_REQUEST_FORM",
         "公開には項目が1件以上必要です。",
       );
     }
-    const errors = definitionErrors(this.draft);
+    const errors = definitionErrors(draft);
     if (errors.length)
       throw new RequestFormError(
         "INVALID_REQUEST_FORM_DEFINITION",
         errors.join("\n"),
       );
-    this.liveDefinition = this.draft;
+    this.liveDefinition = new DefinitionSnapshot(draft);
     this.currentStatus = "published";
     this.currentRevision = revision;
   }
@@ -94,7 +145,7 @@ export class RequestForm {
   }
 
   checkDeletable() {
-    if (this.published) {
+    if (this.liveDefinition) {
       throw new RequestFormError(
         "REQUEST_FORM_WAS_PUBLISHED",
         "公開したことのあるフォームは削除できません。",
