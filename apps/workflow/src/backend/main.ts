@@ -14,7 +14,9 @@ import {
   employeeManagement,
   officeManagement,
   organizationManagement,
+  type policy,
   positionManagement,
+  requestFormPermissions,
 } from "../shared/policy";
 import { authorizationTables } from "../shared/tables";
 import { employeeTable } from "./infrastructure/employeeTable";
@@ -28,8 +30,8 @@ import { templateValue } from "./lib/templateValue";
 import { diMiddleware } from "./presentation/diMiddleware";
 import {
   type ManagementState,
+  managementErrors,
   requireManagementAccess,
-  staffingErrors,
 } from "./presentation/managementMiddleware";
 import {
   createOffice,
@@ -43,6 +45,18 @@ import {
   renamePosition,
   retirePosition,
 } from "./presentation/PositionRpc";
+import {
+  createRequestForm,
+  deleteRequestForm,
+  duplicateRequestForm,
+  editRequestForm,
+  getRequestForm,
+  listRequestForms,
+  previewRequestForm,
+  publishRequestForm,
+  republishRequestForm,
+  retireRequestForm,
+} from "./presentation/RequestFormRpc";
 import {
   authorizeManagerDeparture,
   changeOrganizationManager,
@@ -86,11 +100,7 @@ const preloadStaffing: AppsScriptMiddleware<ManagementState> = async (
 
 const managementAuthorization =
   (
-    requirement:
-      | typeof organizationManagement
-      | typeof employeeManagement
-      | typeof officeManagement
-      | typeof positionManagement,
+    requirement: Parameters<typeof policy.can>[1],
   ): AppsScriptMiddleware<ManagementState> =>
   (context, next) => {
     const services = context.state
@@ -121,7 +131,48 @@ const app = new AppsScript()
   .calls(handlers(auth))
   .use(authentication(auth))
   .use(diMiddleware)
-  .use(staffingErrors)
+  .use(managementErrors)
+  .call("listRequestForms", listRequestForms, [
+    managementAuthorization(requestFormPermissions.list),
+    requireManagementAccess,
+  ])
+  .call("getRequestForm", getRequestForm, [
+    managementAuthorization(requestFormPermissions.read),
+    requireManagementAccess,
+  ])
+  .call("createRequestForm", createRequestForm, [
+    managementAuthorization(requestFormPermissions.create),
+    requireManagementAccess,
+  ])
+  .call("editRequestForm", editRequestForm, [
+    managementAuthorization(requestFormPermissions.edit),
+    requireManagementAccess,
+  ])
+  .call("duplicateRequestForm", duplicateRequestForm, [
+    managementAuthorization(requestFormPermissions.duplicate),
+    requireManagementAccess,
+  ])
+  .call("publishRequestForm", publishRequestForm, [
+    managementAuthorization(requestFormPermissions.publish),
+    requireManagementAccess,
+  ])
+  .call("republishRequestForm", republishRequestForm, [
+    managementAuthorization(requestFormPermissions.republish),
+    requireManagementAccess,
+  ])
+  .call("retireRequestForm", retireRequestForm, [
+    managementAuthorization(requestFormPermissions.retire),
+    requireManagementAccess,
+  ])
+  .call("deleteRequestForm", deleteRequestForm, [
+    managementAuthorization(requestFormPermissions.delete),
+    requireManagementAccess,
+  ])
+  .call("previewRequestForm", previewRequestForm, [
+    preloadStaffing,
+    managementAuthorization(requestFormPermissions.preview),
+    requireManagementAccess,
+  ])
   .call("listOffices", listOffices, [
     officeAuthorization,
     requireManagementAccess,

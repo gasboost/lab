@@ -3,6 +3,7 @@ export const routes = {
   offices: "/offices",
   positions: "/positions",
   organizations: "/organizations",
+  requestForms: "/request-forms",
   employees: "/employees",
   auth: {
     signIn: "/sign-in",

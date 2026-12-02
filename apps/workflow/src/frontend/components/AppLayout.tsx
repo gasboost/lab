@@ -1,5 +1,6 @@
 import {
   Building2,
+  ClipboardList,
   ContactRound,
   House,
   Layers3,
@@ -15,6 +16,7 @@ import {
   organizationManagement,
   policy,
   positionManagement,
+  requestFormPermissions,
 } from "../../shared/policy";
 import { routes } from "../../shared/routes";
 import { useAuth } from "../contexts/AuthContext";
@@ -91,6 +93,13 @@ export function AppLayout() {
               社員管理
             </NavLink>
           )}
+          {user &&
+            policy.can(user.data.permissions, requestFormPermissions.list) && (
+              <NavLink to={routes.requestForms} className={navItem}>
+                <ClipboardList className="size-4" aria-hidden="true" />
+                申請フォーム管理
+              </NavLink>
+            )}
         </nav>
       </div>
 

@@ -32,6 +32,20 @@ import {
   RetirePosition,
 } from "../application/positions";
 import {
+  CreateRequestForm,
+  DeleteRequestForm,
+  DuplicateRequestForm,
+  EditRequestForm,
+  GetRequestForm,
+  ListRequestForms,
+  PreviewRequestForm,
+  PublishRequestForm,
+  RepublishRequestForm,
+  RequestFormPublication,
+  RequestForms,
+  RetireRequestForm,
+} from "../application/requestForms";
+import {
   Staffing,
   StaffingError,
   type Transaction,
@@ -41,6 +55,7 @@ import { SheetEmployeeRepository } from "../infrastructure/SheetEmployeeReposito
 import { SheetOfficeRepository } from "../infrastructure/SheetOfficeRepository";
 import { SheetOrganizationRepository } from "../infrastructure/SheetOrganizationRepository";
 import { SheetPositionRepository } from "../infrastructure/SheetPositionRepository";
+import { SheetRequestFormRepository } from "../infrastructure/SheetRequestFormRepository";
 import { auth, authorizationServices, repository } from "./auth";
 import { type DB, db } from "./db";
 
@@ -69,6 +84,18 @@ type Dependencies = {
   createOffice: CreateOffice;
   renameOffice: RenameOffice;
   retireOffice: RetireOffice;
+  requestForms: RequestForms;
+  previewRequestForm: PreviewRequestForm;
+  listRequestForms: ListRequestForms;
+  getRequestForm: GetRequestForm;
+  createRequestForm: CreateRequestForm;
+  editRequestForm: EditRequestForm;
+  duplicateRequestForm: DuplicateRequestForm;
+  publishRequestForm: PublishRequestForm;
+  republishRequestForm: RepublishRequestForm;
+  requestFormPublication: RequestFormPublication;
+  retireRequestForm: RetireRequestForm;
+  deleteRequestForm: DeleteRequestForm;
   positionRepository: PositionRepository;
   listPositions: ListPositions;
   createPosition: CreatePosition;
@@ -81,6 +108,68 @@ export const container = createContainer<Dependencies>({
 });
 
 container.register({
+  previewRequestForm: asFunction(
+    ({
+      employeeRepository,
+      organizationRepository,
+      officeRepository,
+      positionRepository,
+    }: Dependencies) =>
+      new PreviewRequestForm(
+        employeeRepository,
+        organizationRepository,
+        officeRepository,
+        positionRepository,
+        () =>
+          Utilities.formatDate(
+            new Date(),
+            Session.getScriptTimeZone(),
+            "yyyy-MM-dd",
+          ),
+      ),
+  ).scoped(),
+  requestForms: asFunction(
+    ({ db, staffingTransaction }: Dependencies) =>
+      new RequestForms(
+        new SheetRequestFormRepository(db),
+        () => Utilities.getUuid(),
+        staffingTransaction,
+      ),
+  ).scoped(),
+  listRequestForms: asFunction(
+    ({ requestForms, positionRepository }: Dependencies) =>
+      new ListRequestForms(requestForms, positionRepository),
+  ).scoped(),
+  getRequestForm: asFunction(
+    ({ requestForms }: Dependencies) => new GetRequestForm(requestForms),
+  ).scoped(),
+  createRequestForm: asFunction(
+    ({ requestForms }: Dependencies) => new CreateRequestForm(requestForms),
+  ).scoped(),
+  editRequestForm: asFunction(
+    ({ requestForms }: Dependencies) => new EditRequestForm(requestForms),
+  ).scoped(),
+  duplicateRequestForm: asFunction(
+    ({ requestForms }: Dependencies) => new DuplicateRequestForm(requestForms),
+  ).scoped(),
+  requestFormPublication: asFunction(
+    ({ requestForms, positionRepository }: Dependencies) =>
+      new RequestFormPublication(requestForms, positionRepository),
+  ).scoped(),
+  publishRequestForm: asFunction(
+    ({ requestFormPublication }: Dependencies) =>
+      new PublishRequestForm(requestFormPublication),
+  ).scoped(),
+  republishRequestForm: asFunction(
+    ({ requestFormPublication }: Dependencies) =>
+      new RepublishRequestForm(requestFormPublication),
+  ).scoped(),
+  retireRequestForm: asFunction(
+    ({ requestForms }: Dependencies) => new RetireRequestForm(requestForms),
+  ).scoped(),
+  deleteRequestForm: asFunction(
+    ({ requestForms }: Dependencies) => new DeleteRequestForm(requestForms),
+  ).scoped(),
   db: asValue(db),
   authorizationServices: asValue(authorizationServices),
   employeeAccounts: asFunction(
