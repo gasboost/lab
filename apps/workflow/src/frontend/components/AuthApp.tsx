@@ -15,6 +15,7 @@ import {
   organizationManagement,
   policy,
   positionManagement,
+  requestFormPermissions,
 } from "../../shared/policy";
 import { routes } from "../../shared/routes";
 import { AuthProvider, useAuth } from "../contexts/AuthContext";
@@ -22,6 +23,7 @@ import { EmployeesPage } from "../features/employees/EmployeesPage";
 import { OfficesPage } from "../features/offices/OfficesPage";
 import { OrganizationsPage } from "../features/organizations/OrganizationsPage";
 import { PositionsPage } from "../features/positions/PositionsPage";
+import { RequestFormsPage } from "../features/request-forms/RequestFormsPage";
 import { AccessLayout, AppLayout } from "./AppLayout";
 import { AppsScriptSignInPage } from "./AppsScriptSignInPage";
 import { BootstrapPage } from "./BootstrapPage";
@@ -78,6 +80,16 @@ export function AuthApp({ sessionEffects }: { sessionEffects?: ReactNode }) {
                 element={<PermissionGuard requirement={positionManagement} />}
               >
                 <Route path={routes.positions} element={<PositionsPage />} />
+              </Route>
+              <Route
+                element={
+                  <PermissionGuard requirement={requestFormPermissions.list} />
+                }
+              >
+                <Route
+                  path={routes.requestForms}
+                  element={<RequestFormsPage />}
+                />
               </Route>
               <Route
                 path={routes.system.forbidden}

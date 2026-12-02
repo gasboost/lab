@@ -1,18 +1,19 @@
 import { AppsScriptError, type AppsScriptMiddleware } from "@gasboost/app";
 import type { AuthState } from "@gasboost/auth-app";
 import { StaffingError } from "../application/Staffing";
+import { RequestFormError } from "../domain/RequestForm";
 import type { DiState } from "./diMiddleware";
 
 export type ManagementState = AuthState & DiState;
 
-export const staffingErrors: AppsScriptMiddleware<
+export const managementErrors: AppsScriptMiddleware<
   ManagementState,
   ManagementState
 > = async (_context, next) => {
   try {
     return await next();
   } catch (error) {
-    if (error instanceof StaffingError) {
+    if (error instanceof StaffingError || error instanceof RequestFormError) {
       throw new AppsScriptError({ code: error.code, message: error.message });
     }
     throw error;
