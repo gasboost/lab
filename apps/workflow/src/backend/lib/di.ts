@@ -56,6 +56,7 @@ import { SheetOfficeRepository } from "../infrastructure/SheetOfficeRepository";
 import { SheetOrganizationRepository } from "../infrastructure/SheetOrganizationRepository";
 import { SheetPositionRepository } from "../infrastructure/SheetPositionRepository";
 import { SheetRequestFormRepository } from "../infrastructure/SheetRequestFormRepository";
+import { SheetRequestFormWrites } from "../infrastructure/SheetRequestFormWrites";
 import { auth, authorizationServices, repository } from "./auth";
 import { type DB, db } from "./db";
 
@@ -129,11 +130,11 @@ container.register({
       ),
   ).scoped(),
   requestForms: asFunction(
-    ({ db, staffingTransaction }: Dependencies) =>
+    ({ db, employeeRepository }: Dependencies) =>
       new RequestForms(
         new SheetRequestFormRepository(db),
         () => Utilities.getUuid(),
-        staffingTransaction,
+        new SheetRequestFormWrites(db, employeeRepository),
       ),
   ).scoped(),
   listRequestForms: asFunction(

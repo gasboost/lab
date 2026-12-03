@@ -8,7 +8,6 @@ import type { EmployeeRepository } from "./employees";
 import type { OfficeRepository } from "./offices";
 import type { OrganizationRepository } from "./organizations";
 import type { PositionRepository } from "./positions";
-import type { Transaction } from "./Staffing";
 
 export interface RequestFormRepository {
   find(criteria: { id?: string }): RequestForm[];
@@ -18,11 +17,24 @@ export interface RequestFormRepository {
 
 export type FormRevision = { id: string; revision: string };
 
+export type PublicationMaster = Exclude<
+  (typeof referenceTypes)[number],
+  "employee"
+>;
+
+export interface RequestFormWrites {
+  execute<T>(
+    actorId: string,
+    work: () => T,
+    masters?: readonly PublicationMaster[],
+  ): T;
+}
+
 export class RequestForms {
   constructor(
     readonly repository: RequestFormRepository,
     readonly newId: () => string,
-    readonly transaction: Transaction,
+    readonly writes: RequestFormWrites,
   ) {}
 
   get(id: string, revision?: string) {
@@ -89,7 +101,7 @@ export class CreateRequestForm {
   constructor(private readonly forms: RequestForms) {}
 
   execute(definition: RequestFormDefinition, actorId: string) {
-    return this.forms.transaction(actorId, () => {
+    return this.forms.writes.execute(actorId, () => {
       this.forms.checkName(definition.name);
       const form = new RequestForm(
         this.forms.newId(),
@@ -113,7 +125,7 @@ export class EditRequestForm {
     }: FormRevision & { definition: RequestFormDefinition },
     actorId: string,
   ) {
-    return this.forms.transaction(actorId, () => {
+    return this.forms.writes.execute(actorId, () => {
       const form = this.forms.get(id, revision);
       if (form.status !== "retired") this.forms.checkName(definition.name, id);
       form.edit(definition, this.forms.newId());
@@ -130,7 +142,7 @@ export class DuplicateRequestForm {
     { id, revision, name }: FormRevision & { name: string },
     actorId: string,
   ) {
-    return this.forms.transaction(actorId, () => {
+    return this.forms.writes.execute(actorId, () => {
       const source = this.forms.get(id, revision);
       this.forms.checkName(name);
       const form = source.duplicate(
@@ -152,6 +164,36 @@ export class RequestFormPublication {
     private readonly offices: OfficeRepository,
     private readonly positions: PositionRepository,
   ) {}
+
+  withForm(
+    { id, revision }: FormRevision,
+    actorId: string,
+    publish: (form: RequestForm) => { id: string; revision: string },
+  ) {
+    // This snapshot only selects the locks. Verify the revision against fresh data once locked.
+    const [planned] = this.forms.repository.find({ id });
+    const fields = (planned?.draft.fields ?? []).flatMap((field) =>
+      field.type === "repeat" ? field.children : [field],
+    );
+    const masters = referenceTypes.filter(
+      (type): type is PublicationMaster =>
+        type !== "employee" &&
+        fields.some(
+          (field) =>
+            (field.type === type && typeof field.initial === "string") ||
+            (type === "position" && field.reference?.scope === "position"),
+        ),
+    );
+    return this.forms.writes.execute(
+      actorId,
+      () => {
+        const form = this.forms.get(id, revision);
+        form.checkRevision(planned?.revision ?? "");
+        return publish(form);
+      },
+      masters,
+    );
+  }
 
   save(form: RequestForm) {
     this.forms.checkName(form.draftName, form.id);
@@ -214,10 +256,8 @@ export class RequestFormPublication {
 export class PublishRequestForm {
   constructor(private readonly publication: RequestFormPublication) {}
 
-  execute({ id, revision }: FormRevision, actorId: string) {
-    const { forms } = this.publication;
-    return forms.transaction(actorId, () => {
-      const form = forms.get(id, revision);
+  execute(input: FormRevision, actorId: string) {
+    return this.publication.withForm(input, actorId, (form) => {
       if (form.status === "retired") {
         throw new RequestFormError(
           "REQUEST_FORM_IS_RETIRED",
@@ -232,10 +272,8 @@ export class PublishRequestForm {
 export class RepublishRequestForm {
   constructor(private readonly publication: RequestFormPublication) {}
 
-  execute({ id, revision }: FormRevision, actorId: string) {
-    const { forms } = this.publication;
-    return forms.transaction(actorId, () => {
-      const form = forms.get(id, revision);
+  execute(input: FormRevision, actorId: string) {
+    return this.publication.withForm(input, actorId, (form) => {
       if (form.status !== "retired") {
         throw new RequestFormError(
           "REQUEST_FORM_NOT_RETIRED",
@@ -251,7 +289,7 @@ export class RetireRequestForm {
   constructor(private readonly forms: RequestForms) {}
 
   execute({ id, revision }: FormRevision, actorId: string) {
-    return this.forms.transaction(actorId, () => {
+    return this.forms.writes.execute(actorId, () => {
       const form = this.forms.get(id, revision);
       form.retire(this.forms.newId());
       this.forms.repository.save(form);
@@ -264,7 +302,7 @@ export class DeleteRequestForm {
   constructor(private readonly forms: RequestForms) {}
 
   execute({ id, revision }: FormRevision, actorId: string) {
-    return this.forms.transaction(actorId, () => {
+    return this.forms.writes.execute(actorId, () => {
       const form = this.forms.get(id, revision);
       form.checkDeletable();
       // Unpublished forms are physically removed, so save cannot represent this operation.

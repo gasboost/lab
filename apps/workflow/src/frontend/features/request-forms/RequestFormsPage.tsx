@@ -56,9 +56,31 @@ function ErrorAlert({ error }: { error: unknown }) {
 export function RequestFormsPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
-  const queryKey = ["request-forms", user?.id];
+  const listKey = ["request-forms", "list", user?.id];
+  const detailKey = ["request-forms", "detail", user?.id];
+  const refreshList = () =>
+    queryClient.invalidateQueries({ queryKey: listKey, exact: true });
+  const markDetailStale = (id: string) =>
+    queryClient.invalidateQueries({
+      queryKey: [...detailKey, id],
+      exact: true,
+      refetchType: "none",
+    });
+  async function refreshForms() {
+    await Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: detailKey,
+        refetchType: "none",
+      }),
+      queryClient.invalidateQueries({
+        queryKey: ["request-form-master-options", user?.id],
+        refetchType: "none",
+      }),
+    ]);
+    await refreshList();
+  }
   const forms = useQuery({
-    queryKey,
+    queryKey: listKey,
     queryFn: () => client.listRequestForms(),
   });
   const [selection, setSelection] = useState<string | "new" | null>(null);
@@ -69,7 +91,7 @@ export function RequestFormsPage() {
   } | null>(null);
   const [notice, setNotice] = useState("");
   const detail = useQuery({
-    queryKey: [...queryKey, selection],
+    queryKey: [...detailKey, selection],
     enabled: selection !== null && selection !== "new",
     queryFn: () => {
       if (selection === null || selection === "new")
@@ -93,10 +115,11 @@ export function RequestFormsPage() {
       form
         ? client.editRequestForm({ ...form, definition })
         : client.createRequestForm(definition),
-    onSuccess: async () => {
-      setNotice("下書きを保存しました。");
-      await queryClient.invalidateQueries({ queryKey });
+    onSuccess: async (_, { form }) => {
       setSelection(null);
+      if (form) await markDetailStale(form.id);
+      setNotice("下書きを保存しました。");
+      await refreshList();
     },
   });
 
@@ -110,7 +133,7 @@ export function RequestFormsPage() {
     onSuccess: async () => {
       setNotice("下書きに複製しました。");
       setDuplicate(null);
-      await queryClient.invalidateQueries({ queryKey });
+      await refreshList();
     },
   });
 
@@ -136,6 +159,14 @@ export function RequestFormsPage() {
     onSuccess: async (_, { operation, form }) => {
       setAction(null);
       if (selection === form.id) setSelection(null);
+      if (operation === "delete") {
+        queryClient.removeQueries({
+          queryKey: [...detailKey, form.id],
+          exact: true,
+        });
+      } else {
+        await markDetailStale(form.id);
+      }
       setNotice(
         {
           publish: "公開しました。",
@@ -144,7 +175,7 @@ export function RequestFormsPage() {
           delete: "削除しました。",
         }[operation],
       );
-      await queryClient.invalidateQueries({ queryKey });
+      await refreshList();
     },
   });
 
@@ -169,16 +200,27 @@ export function RequestFormsPage() {
         <h1 className="text-3xl font-semibold tracking-tight">
           申請フォーム管理
         </h1>
-        {permits("create") && !selection && (
-          <Button
-            onClick={() => {
-              save.reset();
-              setSelection("new");
-            }}
-            disabled={busy}
-          >
-            新規作成
-          </Button>
+        {!selection && (
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              onClick={() => void refreshForms()}
+              disabled={busy || forms.isFetching}
+            >
+              一覧を更新
+            </Button>
+            {permits("create") && (
+              <Button
+                onClick={() => {
+                  save.reset();
+                  setSelection("new");
+                }}
+                disabled={busy}
+              >
+                新規作成
+              </Button>
+            )}
+          </div>
         )}
       </header>
       {notice && <p role="status">{notice}</p>}
@@ -187,7 +229,8 @@ export function RequestFormsPage() {
         <>
           {detail.isFetching && <p role="status">フォームを読み込み中…</p>}
           {detail.isError && <ErrorAlert error={detail.error} />}
-          {(selection === "new" || detail.data) && (
+          {(selection === "new" ||
+            (detail.data && !detail.isFetching && !detail.isError)) && (
             <FormEditor
               key={selection}
               form={detail.data}
@@ -200,11 +243,12 @@ export function RequestFormsPage() {
               onSave={(definition, form) => save.mutate({ form, definition })}
             />
           )}
-          {!detail.data && selection !== "new" && (
-            <Button variant="outline" onClick={() => setSelection(null)}>
-              一覧へ戻る
-            </Button>
-          )}
+          {(!detail.data || detail.isFetching || detail.isError) &&
+            selection !== "new" && (
+              <Button variant="outline" onClick={() => setSelection(null)}>
+                一覧へ戻る
+              </Button>
+            )}
         </>
       ) : (
         <Card>
