@@ -21,20 +21,20 @@ importers:
         specifier: ^5.3.0
         version: 5.3.0
       '@gasboost/app':
-        specifier: ^5.5.0
-        version: 5.5.0
+        specifier: ^5.5.1
+        version: 5.5.1
       '@gasboost/auth':
         specifier: ^0.12.0
         version: 0.12.0
       '@gasboost/auth-app':
         specifier: ^0.9.0
-        version: 0.9.0(@gasboost/app@5.5.0)(@gasboost/auth@0.12.0)(@gasboost/client@0.7.0)
+        version: 0.9.0(@gasboost/app@5.5.1)(@gasboost/auth@0.12.0)(@gasboost/client@0.7.0)
       '@gasboost/auth-client':
         specifier: ^0.8.1
         version: 0.8.1(@gasboost/client@0.7.0)
       '@gasboost/auth-sheetorm':
         specifier: ^0.5.1
-        version: 0.5.1(@gasboost/auth@0.12.0)(@gasboost/sheetorm@4.1.0(zod@4.6.7))
+        version: 0.5.1(@gasboost/auth@0.12.0)(@gasboost/sheetorm@5.0.0(zod@4.6.7))
       '@gasboost/bootstrap':
         specifier: ^0.5.0
         version: 0.5.0(@gasboost/auth@0.12.0)(react@19.3.1)
@@ -45,8 +45,8 @@ importers:
         specifier: ^0.4.3
         version: 0.4.3(react@19.3.1)
       '@gasboost/sheetorm':
-        specifier: ^4.1.0
-        version: 4.1.0(zod@4.6.7)
+        specifier: ^5.0.0
+        version: 5.0.0(zod@4.6.7)
       '@gasboost/table':
         specifier: ^0.2.0
         version: 0.2.0(zod@4.6.7)
@@ -162,6 +162,10 @@ packages:
   '@apphosting/common@0.0.8':
     resolution: {integrity: sha512-RJu5gXs2HYV7+anxpVPpp04oXeuHbV3qn402AdXVlnuYM/uWo7aceqmngpfp6Bi376UzRqGjfpdwFHxuwsEGXQ==}
 
+  '@babel/code-frame@7.29.17':
+    resolution: {integrity: sha512-IdlVpcDeoDATtN2cfmnVk0A4XJKhu7SlpGuSaiOFdko09YC1MD07WokWUSEdw5R2o4o8VObX2LzViQW6VXnzkA==}
+    engines: {node: '>=6.9.0'}
+
   '@babel/code-frame@7.29.7':
     resolution: {integrity: sha512-Aup7aUOfpbAUg2ROOJN6Iw5f9DMBlzu0mIkm/malLQFN/YQgO48wCj0Kxa3sEHJvPVFg7siR+qRInwXd2qhQKw==}
     engines: {node: '>=6.9.0'}
@@ -232,6 +236,10 @@ packages:
     resolution: {integrity: sha512-C2FuapQ2Kh1OnVHAoLi5rD3GBJ8COb9Q609T6HEpLqaBAo560PDP5OxBE5dCI/h951MBO/+bCUYU5SZ+8ZlV+w==}
     engines: {node: '>=6.9.0'}
 
+  '@babel/helper-validator-identifier@7.29.17':
+    resolution: {integrity: sha512-AG+olLB+teKhkQ2WYJeaZqJwNLjtWTz1waQIP/tEYITzVzpdHLP7IXx2c/bH2JTsNCgvWlkqdCv91xcb8lul8Q==}
+    engines: {node: '>=6.9.0'}
+
   '@babel/helper-validator-identifier@7.29.7':
     resolution: {integrity: sha512-qehxGkRj55h/ff8EMaJ+cYhyaKlHIxqYDn682wQD7RNp9UujOQsHog2uS0r2vzr4pW+sXf90NeeayjcNaX3fFg==}
     engines: {node: '>=6.9.0'}
@@ -281,6 +289,10 @@ packages:
 
   '@babel/runtime@7.29.16':
     resolution: {integrity: sha512-LKBjGopxrQE0aFucNL69OyyyF143MOWUULEOftU3oCgyD35Sy84UUpVnt/sNvTb7ZmCyALSt7om+fojlW35zYQ==}
+    engines: {node: '>=6.9.0'}
+
+  '@babel/runtime@7.29.17':
+    resolution: {integrity: sha512-CvlZdpED5dsu21yK0DfpXksJWt1zeW09lY49hp7P9cA5Qedx/QkwEs1PfluSJjijH9i94oT9LmtgGWlPY8ISzw==}
     engines: {node: '>=6.9.0'}
 
   '@babel/runtime@8.1.3':
@@ -468,8 +480,8 @@ packages:
   '@gasboost/app@5.2.0':
     resolution: {integrity: sha512-wkxWsuwei4OnX19KWe9EL9/K89ZR1kUI5cTrMwbDuvymTXNsYwoE5PRHmnab7zjvbk24si8bImTGPOXAVNy7BQ==}
 
-  '@gasboost/app@5.5.0':
-    resolution: {integrity: sha512-71+KZQn4PoIVgwiJ25WU/sVy8Tq/HcRc26nXggzqNZ1KRQd+nVRUWmMZB3Db2RQt2XQXCCw2rOaJEr9hBTXDug==}
+  '@gasboost/app@5.5.1':
+    resolution: {integrity: sha512-EoLnLMfKkNXcpV1yw/9lDdnw0Y6VneBRPXm9rAz326iZVFSSOc5fMfPNJSqMbAR5ezKtOeMJ3Km8/BnciR/Atw==}
 
   '@gasboost/auth-app@0.9.0':
     resolution: {integrity: sha512-f0WtsyiQWC9rkI8cniVb7rtA79d1xZUFJQqmmmVVpdDRXrmDvql9csxIbw2KIr4l8tEAOgD84ly450EkfeNtsA==}
@@ -552,8 +564,8 @@ packages:
     peerDependencies:
       zod: ^4.5.4
 
-  '@gasboost/sheetorm@4.1.0':
-    resolution: {integrity: sha512-KaijuB4Ps5y1sowDSiFtIzPHzd2CwFeBeHNf8/AZyT0xqNpNYzKogEaRrTyggntIJSEZlCAT796vIxO+26IYNw==}
+  '@gasboost/sheetorm@5.0.0':
+    resolution: {integrity: sha512-OOt2vx3Wal9PT8kkFkmnNKl+4K050kT/oX716XYs1yXQ4fDuQMk33gMyGrUVOpk2fOIA5yCvEy+u8mdvduz2Lw==}
     peerDependencies:
       zod: ^4.5.4
 
@@ -4692,6 +4704,12 @@ snapshots:
 
   '@apphosting/common@0.0.8': {}
 
+  '@babel/code-frame@7.29.17':
+    dependencies:
+      '@babel/helper-validator-identifier': 7.29.17
+      js-tokens: 4.0.0
+      picocolors: 1.1.1
+
   '@babel/code-frame@7.29.7':
     dependencies:
       '@babel/helper-validator-identifier': 7.29.7
@@ -4803,6 +4821,8 @@ snapshots:
 
   '@babel/helper-string-parser@7.29.15': {}
 
+  '@babel/helper-validator-identifier@7.29.17': {}
+
   '@babel/helper-validator-identifier@7.29.7': {}
 
   '@babel/helper-validator-option@7.29.7': {}
@@ -4857,6 +4877,8 @@ snapshots:
       - supports-color
 
   '@babel/runtime@7.29.16': {}
+
+  '@babel/runtime@7.29.17': {}
 
   '@babel/runtime@8.1.3': {}
 
@@ -5031,11 +5053,11 @@ snapshots:
 
   '@gasboost/app@5.2.0': {}
 
-  '@gasboost/app@5.5.0': {}
+  '@gasboost/app@5.5.1': {}
 
-  '@gasboost/auth-app@0.9.0(@gasboost/app@5.5.0)(@gasboost/auth@0.12.0)(@gasboost/client@0.7.0)':
+  '@gasboost/auth-app@0.9.0(@gasboost/app@5.5.1)(@gasboost/auth@0.12.0)(@gasboost/client@0.7.0)':
     dependencies:
-      '@gasboost/app': 5.5.0
+      '@gasboost/app': 5.5.1
       '@gasboost/auth': 0.12.0
       '@gasboost/auth-client': 0.8.1(@gasboost/client@0.7.0)
     transitivePeerDependencies:
@@ -5045,10 +5067,10 @@ snapshots:
     optionalDependencies:
       '@gasboost/client': 0.7.0
 
-  '@gasboost/auth-sheetorm@0.5.1(@gasboost/auth@0.12.0)(@gasboost/sheetorm@4.1.0(zod@4.6.7))':
+  '@gasboost/auth-sheetorm@0.5.1(@gasboost/auth@0.12.0)(@gasboost/sheetorm@5.0.0(zod@4.6.7))':
     dependencies:
       '@gasboost/auth': 0.12.0
-      '@gasboost/sheetorm': 4.1.0(zod@4.6.7)
+      '@gasboost/sheetorm': 5.0.0(zod@4.6.7)
       zod: 4.6.7
 
   '@gasboost/auth@0.12.0':
@@ -5058,7 +5080,7 @@ snapshots:
 
   '@gasboost/bootstrap@0.5.0(@gasboost/auth@0.12.0)(react@19.3.1)':
     dependencies:
-      '@gasboost/app': 5.5.0
+      '@gasboost/app': 5.5.1
       '@gasboost/auth': 0.12.0
     optionalDependencies:
       react: 19.3.1
@@ -5150,7 +5172,7 @@ snapshots:
       '@gasboost/table': 0.1.0(zod@4.6.7)
       zod: 4.6.7
 
-  '@gasboost/sheetorm@4.1.0(zod@4.6.7)':
+  '@gasboost/sheetorm@5.0.0(zod@4.6.7)':
     dependencies:
       '@gasboost/query': 1.2.0(zod@4.6.7)
       '@gasboost/rls': 0.3.1(zod@4.6.7)
@@ -5766,8 +5788,8 @@ snapshots:
 
   '@testing-library/dom@10.4.2':
     dependencies:
-      '@babel/code-frame': 7.29.7
-      '@babel/runtime': 7.29.16
+      '@babel/code-frame': 7.29.17
+      '@babel/runtime': 7.29.17
       '@types/aria-query': 5.0.4
       aria-query: 5.3.0
       dom-accessibility-api: 0.5.16
