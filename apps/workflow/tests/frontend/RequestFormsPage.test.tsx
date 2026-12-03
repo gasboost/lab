@@ -2,8 +2,14 @@
 
 import { BootstrapProvider } from "@gasboost/bootstrap/react";
 import { AppsScriptRpcError } from "@gasboost/client";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  focusManager,
+  onlineManager,
+  type QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
+import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -16,6 +22,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { AppType } from "../../src/backend/main";
 import { AuthApp } from "../../src/frontend/components/AuthApp";
+import { createQueryClient } from "../../src/frontend/lib/query";
 import type {
   ChildField,
   RequestFormDefinition,
@@ -71,8 +78,9 @@ beforeEach(() => {
     "delete",
     "preview",
   ].map((operation) => `requestForms:${operation}`);
-  queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+  queryClient = createQueryClient();
+  queryClient.setDefaultOptions({
+    queries: { ...queryClient.getDefaultOptions().queries, retry: false },
   });
   api.listRequestForms.mockResolvedValue({ forms: [], positions: [] });
   api.previewRequestForm.mockImplementation(
@@ -85,6 +93,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   queryClient.clear();
+  focusManager.setFocused(undefined);
+  onlineManager.setOnline(true);
 });
 
 function openApp(entry: string = routes.requestForms) {
@@ -515,4 +525,97 @@ it("1,000件を超える初期明細を保持し、別ページの編集と削�
   await user.click(screen.getByRole("button", { name: "次のページ" }));
   await user.click(screen.getByRole("button", { name: "入力を確認" }));
   expect(await screen.findByText("入力内容を確認してください。")).toBeDefined();
+});
+
+it("編集保存では一覧のみ更新し、詳細を再表示すると最新の定義を読み込む", async () => {
+  const first = { name: "編集前", fields: [field("件名", "text")] };
+  const detail = savedForm(first);
+  const user = openApp();
+  await user.click(await screen.findByRole("button", { name: "開く・編集" }));
+  const input = await screen.findByLabelText("フォーム名");
+  await user.clear(input);
+  await user.type(input, "編集後");
+  const next = { ...first, name: "編集後" };
+  const revised = { ...detail, draft: next, revision: crypto.randomUUID() };
+  api.editRequestForm.mockImplementation(async () => {
+    api.listRequestForms.mockResolvedValue({
+      forms: [
+        {
+          id: detail.id,
+          name: next.name,
+          revision: revised.revision,
+          status: "draft",
+          publishedName: null,
+        },
+      ],
+      positions: [],
+    });
+    return { id: detail.id, revision: revised.revision };
+  });
+
+  await user.click(screen.getByRole("button", { name: "下書き保存" }));
+  await screen.findByRole("heading", { name: "編集後" });
+  expect(api.listRequestForms).toHaveBeenCalledTimes(2);
+  expect(api.getRequestForm).toHaveBeenCalledTimes(1);
+  api.getRequestForm.mockResolvedValue(revised);
+  await user.click(screen.getByRole("button", { name: "開く・編集" }));
+  expect(await screen.findByDisplayValue("編集後")).toBeDefined();
+  expect(api.getRequestForm).toHaveBeenCalledTimes(2);
+  expect(api.listRequestForms).toHaveBeenCalledTimes(2);
+});
+
+it("フォーカス・再接続・キャッシュ有効中の再表示を抑止し、手動更新で他ユーザーの変更を反映する", async () => {
+  const first = { name: "当初のフォーム", fields: [field("件名", "text")] };
+  const detail = savedForm(first);
+  const user = openApp();
+  await user.click(await screen.findByRole("button", { name: "開く・編集" }));
+  await screen.findByDisplayValue(first.name);
+  await user.click(screen.getByRole("button", { name: "一覧へ戻る" }));
+  const nav = within(screen.getByRole("navigation"));
+  await user.click(nav.getByRole("link", { name: "ホーム" }));
+  await user.click(nav.getByRole("link", { name: "申請フォーム管理" }));
+  await screen.findByRole("heading", { name: first.name });
+
+  // Fresh queries already ignore focus changes. Also exercise the stale case.
+  act(() => {
+    queryClient.setQueryData<Listing>(
+      ["request-forms", "list", auth.user.id],
+      (cache) => cache,
+      { updatedAt: Date.now() - 61_000 },
+    );
+  });
+  await act(async () => {
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    onlineManager.setOnline(false);
+    onlineManager.setOnline(true);
+  });
+  expect(api.listRequestForms).toHaveBeenCalledTimes(1);
+  expect(api.getRequestForm).toHaveBeenCalledTimes(1);
+
+  const revised = {
+    ...detail,
+    draft: { ...first, name: "他ユーザーが変更" },
+    revision: crypto.randomUUID(),
+  };
+  api.listRequestForms.mockResolvedValue({
+    forms: [
+      {
+        id: detail.id,
+        name: revised.draft.name,
+        revision: revised.revision,
+        status: "draft",
+        publishedName: null,
+      },
+    ],
+    positions: [],
+  });
+  api.getRequestForm.mockResolvedValue(revised);
+  await user.click(screen.getByRole("button", { name: "一覧を更新" }));
+  await screen.findByRole("heading", { name: revised.draft.name });
+  expect(api.listRequestForms).toHaveBeenCalledTimes(2);
+  expect(api.getRequestForm).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByRole("button", { name: "開く・編集" }));
+  expect(await screen.findByDisplayValue(revised.draft.name)).toBeDefined();
+  expect(api.getRequestForm).toHaveBeenCalledTimes(2);
 });

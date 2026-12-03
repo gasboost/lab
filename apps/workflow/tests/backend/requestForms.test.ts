@@ -1,4 +1,5 @@
 import { AUTH_ERROR_CODES } from "@gasboost/auth/errors";
+import { SheetDB, SheetTable } from "@gasboost/sheetorm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Employee } from "../../src/backend/domain/Employee";
 import { Office } from "../../src/backend/domain/Office";
@@ -12,8 +13,9 @@ import { positionTable } from "../../src/backend/infrastructure/positionTable";
 import { requestFormTable } from "../../src/backend/infrastructure/requestFormTable";
 import { SheetRequestFormRepository } from "../../src/backend/infrastructure/SheetRequestFormRepository";
 import { authorization } from "../../src/backend/lib/auth";
-import { db } from "../../src/backend/lib/db";
+import { type DB, db } from "../../src/backend/lib/db";
 import { container } from "../../src/backend/lib/di";
+import { sheetGateway, spreadsheetId } from "../../src/backend/lib/sheets";
 import app from "../../src/backend/main";
 import type {
   ChildField,
@@ -21,6 +23,7 @@ import type {
   FormField,
   RequestFormDefinition,
 } from "../../src/shared/requestForm";
+import { authorizationTables } from "../../src/shared/tables";
 import { signIn } from "../mocks/signIn";
 
 const id = () => Utilities.getUuid();
@@ -418,10 +421,208 @@ describe("申請フォームの保存とユースケース", () => {
   });
 });
 
+const managementTables = [
+  authorizationTables.role.name,
+  authorizationTables.permission.name,
+  employeeTable.name,
+];
+
+describe("申請フォームのSheets読み取りとロック", () => {
+  it.each([
+    ["listRequestForms", [positionTable.name]],
+    ["getRequestForm", []],
+  ] as const)(
+    "%s はRPCごとの1バッチで必要テーブルだけを読み取る",
+    async (rpc, extra) => {
+      const actor = await signIn("総務担当者");
+      const other = await signIn("総務担当者");
+      const created = container
+        .resolve("createRequestForm")
+        .execute(definition(), actor.userId);
+      const input = rpc === "getRequestForm" ? { id: created.id } : undefined;
+      using read = vi.spyOn(sheetGateway, "read");
+      using batch = vi.spyOn(sheetGateway, "readMany");
+      using clear = vi.spyOn(SheetDB.prototype, "clearPreload");
+
+      await Promise.all([
+        app.dispatch(rpc, input, actor.metadata),
+        app.dispatch(rpc, input, other.metadata),
+      ]);
+      const expected = [
+        ...managementTables,
+        requestFormTable.name,
+        ...extra,
+      ].map((sheetName) => ({ sheetName, dbId: spreadsheetId }));
+      expect(batch.mock.calls).toEqual([[expected], [expected]]);
+      expect(read).not.toHaveBeenCalled();
+      expect(clear).toHaveBeenCalledTimes(2);
+      expect(clear.mock.contexts[0]).not.toBe(clear.mock.contexts[1]);
+    },
+  );
+
+  it("2件の同名作成と、同じrevisionの2件の編集はそれぞれ一方だけが成功する", async () => {
+    const actor = await signIn("総務担当者");
+    const other = await signIn("総務担当者");
+    const form = definition();
+    const [create, duplicate] = await Promise.allSettled([
+      app.dispatch("createRequestForm", form, actor.metadata),
+      app.dispatch("createRequestForm", form, other.metadata),
+    ]);
+    expect([create.status, duplicate.status].sort()).toEqual([
+      "fulfilled",
+      "rejected",
+    ]);
+    const successful = create.status === "fulfilled" ? create : duplicate;
+    const rejected = create.status === "rejected" ? create : duplicate;
+    if (successful.status !== "fulfilled" || rejected.status !== "rejected")
+      throw new Error("作成が一方だけ成功する必要があります");
+    expect(String(rejected.reason)).toContain("REQUEST_FORM_NAME_EXISTS");
+    const input = JSON.parse(successful.value.contents);
+    const changes = await Promise.allSettled(
+      [actor, other].map(({ metadata }, index) =>
+        app.dispatch(
+          "editRequestForm",
+          { ...input, definition: { ...form, name: `変更${index}` } },
+          metadata,
+        ),
+      ),
+    );
+    expect(changes.filter(({ status }) => status === "fulfilled")).toHaveLength(
+      1,
+    );
+    expect(changes.find(({ status }) => status === "rejected")).toMatchObject({
+      reason: { message: expect.stringContaining("STALE_REQUEST_FORM") },
+    });
+    expect(container.resolve("listRequestForms").execute().forms).toHaveLength(
+      1,
+    );
+  });
+
+  it("認可時の社員情報を流用せず、ロック直前に退職した社員の更新を拒否する", async () => {
+    const actor = await signIn("総務担当者");
+    const employees = container.resolve("employeeRepository");
+    const [employee] = employees.find({ userId: actor.userId });
+    if (!employee) throw new Error("社員が必要です");
+    const holdLock = SheetTable.prototype.holdLock;
+    let interleave = true;
+    using lock = vi
+      .spyOn(SheetTable.prototype, "holdLock")
+      .mockImplementation(function (
+        this: ReturnType<DB["definition"]>,
+        ...args
+      ) {
+        if (this.name === employeeTable.name && interleave) {
+          interleave = false;
+          employee.retire();
+          employees.save(employee);
+        }
+        return holdLock.apply(this, args);
+      });
+    await expect(
+      app.dispatch("createRequestForm", definition(), actor.metadata),
+    ).rejects.toThrow(AUTH_ERROR_CODES.FORBIDDEN);
+    expect(lock).toHaveBeenCalled();
+    expect(container.resolve("listRequestForms").execute().forms).toHaveLength(
+      0,
+    );
+    const cache = CacheService.getScriptCache();
+    expect(cache.get(`${spreadsheetId}:${employeeTable.name}`)).toBeNull();
+    expect(cache.get(`${spreadsheetId}:${requestFormTable.name}`)).toBeNull();
+  });
+
+  it("公開時の事前読み込み後にrevisionが変わった場合は最新の定義を上書きしない", async () => {
+    const actor = await signIn("総務担当者");
+    const forms = container.resolve("requestForms");
+    const draft = definition();
+    const created = container
+      .resolve("createRequestForm")
+      .execute(draft, actor.userId);
+    const holdLock = SheetTable.prototype.holdLock;
+    let interleave = true;
+    using lock = vi
+      .spyOn(SheetTable.prototype, "holdLock")
+      .mockImplementation(function (
+        this: ReturnType<DB["definition"]>,
+        ...args
+      ) {
+        if (this.name === employeeTable.name && interleave) {
+          interleave = false;
+          container.resolve("editRequestForm").execute(
+            {
+              ...created,
+              definition: { ...draft, name: "先に保存された下書き" },
+            },
+            actor.userId,
+          );
+        }
+        return holdLock.apply(this, args);
+      });
+    await expect(
+      app.dispatch("publishRequestForm", created, actor.metadata),
+    ).rejects.toThrow("STALE_REQUEST_FORM");
+    expect(lock).toHaveBeenCalled();
+    expect(forms.get(created.id)).toMatchObject({
+      draftName: "先に保存された下書き",
+      published: null,
+    });
+  });
+
+  it("公開で参照するマスタだけをフォーム・社員と同じバッチでロック取得後に読む", async () => {
+    const actor = await signIn("総務担当者");
+    const positionId = id();
+    rows.positions.push(positionId);
+    container
+      .resolve("positionRepository")
+      .save(new Position(positionId, "主任", false));
+    const reference = field("employee", "指定役職", {
+      reference: { scope: "position", positionId },
+    });
+    const created = container
+      .resolve("createRequestForm")
+      .execute({ name: "役職を指定", fields: [reference] }, actor.userId);
+    const readMany = sheetGateway.readMany.bind(sheetGateway);
+    const cache = CacheService.getScriptCache();
+    const lockStatus: boolean[][] = [];
+    using batch = vi
+      .spyOn(sheetGateway, "readMany")
+      .mockImplementation((tables) => {
+        lockStatus.push(
+          tables.map(
+            ({ dbId, sheetName }) => cache.get(`${dbId}:${sheetName}`) !== null,
+          ),
+        );
+        return readMany(tables);
+      });
+
+    await app.dispatch("publishRequestForm", created, actor.metadata);
+
+    const beforeLock = [...managementTables, requestFormTable.name];
+    const afterLock = [
+      employeeTable.name,
+      positionTable.name,
+      requestFormTable.name,
+    ];
+    expect(batch.mock.calls).toEqual(
+      [beforeLock, afterLock].map((tables) => [
+        tables.map((sheetName) => ({ sheetName, dbId: spreadsheetId })),
+      ]),
+    );
+    expect(lockStatus).toEqual([
+      [false, false, false, false],
+      [true, true, true],
+    ]);
+    expect(
+      afterLock.map((table) => cache.get(`${spreadsheetId}:${table}`)),
+    ).toEqual([null, null, null]);
+  });
+});
+
 describe("申請フォーム RPC", () => {
   it("すべての管理操作を総務担当者として実行できる", async () => {
     const { metadata } = await signIn("総務担当者");
     const draft = definition("有給休暇");
+    using transaction = vi.spyOn(SheetDB.prototype, "transaction");
+    using read = vi.spyOn(sheetGateway, "read");
     const created = JSON.parse(
       (await app.dispatch("createRequestForm", draft, metadata)).contents,
     );
@@ -467,6 +668,9 @@ describe("申請フォーム RPC", () => {
         (await app.dispatch("previewRequestForm", draft, metadata)).contents,
       ),
     ).toMatchObject({ options: {} });
+    expect(transaction).not.toHaveBeenCalled();
+    // SheetORM reads the target sheet once for each single-row upsert/delete.
+    expect(read).toHaveBeenCalledTimes(7);
   });
 
   it.each([

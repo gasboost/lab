@@ -29,7 +29,14 @@
 - `save` はAggregateを永続化し、戻り値を持たない。InfrastructureのRepositoryはQuery構築・RecordとAggregateの相互変換・保存のみを担当する。業務操作やレスポンス構築、既存Aggregateへの変更項目の合成を行わず、SheetORMのCRUDを薄く再公開しない。
 - **Aggregateの状態を変更できるのはDomainのみ。** Applicationは取得・対象なしの判定・Domainの状態変更メソッド呼び出し・保存を調整する。変更しなかった属性の保持や更新日時の整合はDomainが担い、ApplicationやRepositoryに属性の合成を書かない。
 - 入力形式の検証をDomainに置かないことと、Domainから状態変更の振る舞いを取り除くことを混同しない。Domain単体テストは状態変更・未指定属性の保持、UseCase結合テストは実Repositoryによる取得→Domainの変更→保存、Repository結合テストは保存・復元を検証する。
-- UUID採番・Queryのページング・トランザクション・ロック等の利用方法とRepositoryの公開契約は区別する。`save(): void` の前後でAggregateのIDがいつ確定するかを明示する。Customerでは保存前に既存の `Utilities.getUuid()` でIDを確定し、SheetORMに同じIDを保存させるためDBの自動再採番は使わない。取得から保存までのトランザクションには既存SheetORMを利用する。
+- UUID採番・Queryのページング・トランザクション・ロック等の利用方法とRepositoryの公開契約は区別する。`save(): void` の前後でAggregateのIDがいつ確定するかを明示する。Customerでは保存前に既存の `Utilities.getUuid()` でIDを確定し、SheetORMに同じIDを保存させるためDBの自動再採番は使わない。取得から保存までの排他制御とロールバックは、以下の規約に従う。
+
+## Sheetsの読み取り・排他制御
+
+- 読み取り専用のUseCaseや単一レコードの永続化には全テーブルの `transaction` を使わない。複数書き込みの原子性・ロールバックが必要な場合に限り、必要性を説明して既存SheetORMの `transaction` を使う。排他制御はロールバックと別に設計し、同時更新に対する業務上の保証を維持する。
+- RPCごとに認可・利用資格・UseCaseが読むテーブルを確認する。複数の読み取りは原則として `SheetDB.preload` で集約する。認可前に同一RPCスコープのDBへ適用し、`finally` で `clearPreload` する。必要なテーブルだけを対象にし、RPCをまたぐ読み取りキャッシュは使用しない。
+- 更新時の競合判定は、排他取得後に読み込んだ最新データを使う。書き込みと整合性検証に必要なテーブルを既存SheetORMと同じ順序でロックし、検証から永続化まで保持する。認可やロック対象の選択に使った取得結果は、revision・名称・利用資格などの競合判定に流用しない。
+- 新規・変更RPCのSheets読み取り回数と `transaction` の必要性を検証する。既存のFakeと結合テスト基盤を再利用し、認証などの別経路の読み取りは業務テーブルの読み取りと区別する。
 
 ## Domainに書いてはいけないこと
 

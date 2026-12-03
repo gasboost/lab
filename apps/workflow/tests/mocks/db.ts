@@ -8,10 +8,12 @@ vi.mock("../../src/backend/lib/sheets", async (importOriginal) => {
   );
   const store = new InMemoryDataStore(
     new Map(
-      actual.sheetTables.map((table) => [
-        `${table.dbId}:${table.name}`,
-        [Object.keys(table.schema.shape)],
-      ]),
+      actual
+        .createSheetTables()
+        .map((table) => [
+          `${table.dbId}:${table.name}`,
+          [Object.keys(table.schema.shape)],
+        ]),
     ),
   );
   return { ...actual, sheetGateway: new InMemoryGateway(store) };

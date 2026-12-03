@@ -20,13 +20,14 @@ type AppSheetTable<T> =
 
 // Definitions already validate their own keys. Widen the constructor input for the map
 // so it does not require every table to share the same primary key.
-export const sheetTables = tables.map(
-  (table) =>
-    new SheetTable<string, ZodObject>({
-      ...table,
-      dbId: spreadsheetId,
-    }),
-) as AppSheetTable<(typeof tables)[number]>[];
+export const createSheetTables = () =>
+  tables.map(
+    (table) =>
+      new SheetTable<string, ZodObject>({
+        ...table,
+        dbId: spreadsheetId,
+      }),
+  ) as AppSheetTable<(typeof tables)[number]>[];
 
 // biome-ignore lint/style/noNonNullAssertion: Sheets API is enabled in appsscript.json.
 export const sheetGateway = new SheetGateway(Sheets!);

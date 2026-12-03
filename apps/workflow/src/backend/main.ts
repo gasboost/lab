@@ -23,9 +23,10 @@ import { employeeTable } from "./infrastructure/employeeTable";
 import { officeTable } from "./infrastructure/officeTable";
 import { organizationTable } from "./infrastructure/organizationTable";
 import { positionTable } from "./infrastructure/positionTable";
+import { requestFormTable } from "./infrastructure/requestFormTable";
 import { auth, createAuthorizationServices } from "./lib/auth";
 import { bootstrap } from "./lib/bootstrap";
-import { createDB } from "./lib/db";
+import { createDB, type DB } from "./lib/db";
 import { templateValue } from "./lib/templateValue";
 import { diMiddleware } from "./presentation/diMiddleware";
 import {
@@ -72,31 +73,43 @@ import {
   updateEmployee,
 } from "./presentation/StaffingRpc";
 
-const preloadStaffing: AppsScriptMiddleware<ManagementState> = async (
-  context,
-  next,
-) => {
-  const db = createDB();
-  const scope = context.state.get("container").createScope();
-  scope.register({
-    db: asValue(db),
-    authorizationServices: asValue(createAuthorizationServices(db)),
-  });
-  context.state.set("container", scope);
-  try {
-    db.preload([
-      authorizationTables.role.name,
-      authorizationTables.permission.name,
-      employeeTable.name,
-      organizationTable.name,
-      officeTable.name,
-      positionTable.name,
-    ]);
-    return await next();
-  } finally {
-    db.clearPreload();
-  }
-};
+const managementTables = [
+  authorizationTables.role.name,
+  authorizationTables.permission.name,
+  employeeTable.name,
+] as const;
+
+const preloadManagement =
+  (
+    ...tables: Parameters<DB["preload"]>[0]
+  ): AppsScriptMiddleware<ManagementState> =>
+  async (context, next) => {
+    const db = createDB();
+    const scope = context.state.get("container").createScope();
+    scope.register({
+      db: asValue(db),
+      authorizationServices: asValue(createAuthorizationServices(db)),
+    });
+    context.state.set("container", scope);
+    try {
+      db.preload([...managementTables, ...tables]);
+      return await next();
+    } finally {
+      db.clearPreload();
+    }
+  };
+
+const preloadStaffing = preloadManagement(
+  organizationTable.name,
+  officeTable.name,
+  positionTable.name,
+);
+const preloadForm = preloadManagement(requestFormTable.name);
+const preloadFormList = preloadManagement(
+  requestFormTable.name,
+  positionTable.name,
+);
+const preloadFormWrite = preloadManagement();
 
 const managementAuthorization =
   (
@@ -133,38 +146,47 @@ const app = new AppsScript()
   .use(diMiddleware)
   .use(managementErrors)
   .call("listRequestForms", listRequestForms, [
+    preloadFormList,
     managementAuthorization(requestFormPermissions.list),
     requireManagementAccess,
   ])
   .call("getRequestForm", getRequestForm, [
+    preloadForm,
     managementAuthorization(requestFormPermissions.read),
     requireManagementAccess,
   ])
   .call("createRequestForm", createRequestForm, [
+    preloadFormWrite,
     managementAuthorization(requestFormPermissions.create),
     requireManagementAccess,
   ])
   .call("editRequestForm", editRequestForm, [
+    preloadFormWrite,
     managementAuthorization(requestFormPermissions.edit),
     requireManagementAccess,
   ])
   .call("duplicateRequestForm", duplicateRequestForm, [
+    preloadFormWrite,
     managementAuthorization(requestFormPermissions.duplicate),
     requireManagementAccess,
   ])
   .call("publishRequestForm", publishRequestForm, [
+    preloadForm,
     managementAuthorization(requestFormPermissions.publish),
     requireManagementAccess,
   ])
   .call("republishRequestForm", republishRequestForm, [
+    preloadForm,
     managementAuthorization(requestFormPermissions.republish),
     requireManagementAccess,
   ])
   .call("retireRequestForm", retireRequestForm, [
+    preloadFormWrite,
     managementAuthorization(requestFormPermissions.retire),
     requireManagementAccess,
   ])
   .call("deleteRequestForm", deleteRequestForm, [
+    preloadFormWrite,
     managementAuthorization(requestFormPermissions.delete),
     requireManagementAccess,
   ])

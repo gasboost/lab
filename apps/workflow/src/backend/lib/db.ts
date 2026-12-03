@@ -1,9 +1,9 @@
 import { SheetDB } from "@gasboost/sheetorm";
-import { sheetGateway, sheetTables } from "./sheets";
+import { createSheetTables, sheetGateway } from "./sheets";
 
 export function createDB() {
   return new SheetDB({
-    tables: sheetTables,
+    tables: createSheetTables(),
     gateway: sheetGateway,
     cacheService: CacheService,
     utilities: Utilities,
