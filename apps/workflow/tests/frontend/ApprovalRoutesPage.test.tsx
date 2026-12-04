@@ -117,20 +117,46 @@ it("経路の作成、ドラッグ順序とステップ複製、公開プレビ�
     f.finance.id,
   );
   await addStep("所属長");
-  const flow = screen.getByRole("list", { name: "承認ステップの順序" });
-  const [first, second] = within(flow).getAllByRole("listitem");
+  const flow = screen.getByRole("region", { name: "承認フローキャンバス" });
+  const edges = (canvas: HTMLElement) =>
+    [...canvas.querySelectorAll("path[data-from][data-to]")].map((path) => [
+      path.getAttribute("data-from"),
+      path.getAttribute("data-to"),
+    ]);
+  const nodeNames = () =>
+    within(flow)
+      .getAllByRole("article")
+      .map(
+        (node) =>
+          within(node).getByRole("button", { name: /^(経理|所属長)$/ })
+            .textContent,
+      );
+  expect(nodeNames()).toEqual(["経理", "所属長"]);
+  const [[, firstId] = [], [, secondId] = []] = edges(flow);
+  expect(firstId).toBeTruthy();
+  expect(secondId).toBeTruthy();
+  expect(edges(flow)).toEqual([
+    ["start", firstId],
+    [firstId, secondId],
+    [secondId, "end"],
+  ]);
+  const [first, second] = within(flow).getAllByRole("article");
   const handle = second?.querySelector("[draggable=true]");
   if (!handle || !first) throw new Error("並べ替え可能なステップが必要です");
   const dataTransfer = { setData: vi.fn(), effectAllowed: "" };
   fireEvent.dragStart(handle, { dataTransfer });
   fireEvent.dragOver(first, { dataTransfer });
   fireEvent.drop(first, { dataTransfer });
-  expect(
-    within(flow)
-      .getAllByRole("listitem")
-      .map((item) => item.textContent),
-  ).toEqual(["所属長", "経理"]);
-  expect(flow.querySelectorAll("li > svg")).toHaveLength(2);
+  expect(nodeNames()).toEqual(["所属長", "経理"]);
+  expect(edges(flow)).toEqual([
+    ["start", secondId],
+    [secondId, firstId],
+    [firstId, "end"],
+  ]);
+  await user.click(within(flow).getByRole("button", { name: "所属長を後へ" }));
+  expect(nodeNames()).toEqual(["経理", "所属長"]);
+  await user.click(within(flow).getByRole("button", { name: "所属長を前へ" }));
+  expect(nodeNames()).toEqual(["所属長", "経理"]);
 
   await user.click(screen.getByRole("button", { name: "ステップを複製" }));
   expect(
@@ -157,6 +183,12 @@ it("経路の作成、ドラッグ順序とステップ複製、公開プレビ�
   await user.click(screen.getByRole("button", { name: "プレビュー" }));
   await user.selectOptions(screen.getByLabelText("対象定義"), "published");
   const preview = await screen.findByRole("list", { name: "承認経路" });
+  const previewCanvas = screen.getByRole("region", {
+    name: "承認フローキャンバス",
+  });
+  expect(within(previewCanvas).getAllByRole("article")).toHaveLength(3);
+  expect(edges(previewCanvas)).toHaveLength(4);
+  expect(previewCanvas.querySelector("[draggable=true]")).toBeNull();
   expect(within(preview).getByText("100000", { exact: false })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "下書きを保存" })).toBeNull();
 

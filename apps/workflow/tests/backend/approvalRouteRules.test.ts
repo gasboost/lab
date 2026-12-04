@@ -225,7 +225,7 @@ describe("型別条件", () => {
       formula: { operation: "sum", repeatId: repeat.id, childId: child.id },
     });
     const definition = { name: "明細申請", fields: [repeat, total] };
-    const values = new ApprovalFormValues(definition.fields);
+    const values = new ApprovalFormValues(definition.fields, {});
     const detail = {
       nextIndex: 4,
       removed: [1],

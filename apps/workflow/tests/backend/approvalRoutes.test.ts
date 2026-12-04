@@ -409,3 +409,103 @@ it("入力境界で不正なステップとシミュレーション入力を拒�
     ),
   ).rejects.toThrow("INVALID_APPROVAL_ROUTE_INPUT");
 });
+
+it("シミュレーションは申請者ごとの社員参照範囲を通常項目と明細の両方に適用する", async () => {
+  const { metadata } = await signIn("総務担当者");
+  const fixture = expenseFixture();
+  saveExpenseFixture(fixture);
+  const scope = { scope: "sameOrganization" } as const;
+  const employee = field("employee", "担当者", { reference: scope });
+  const child = field("employee", "明細担当者", { reference: scope });
+  const repeatId = id();
+  const form = await dispatch(
+    "createRequestForm",
+    {
+      name: "担当者の申請",
+      fields: [
+        employee,
+        {
+          id: repeatId,
+          label: "明細",
+          description: "",
+          required: false,
+          type: "repeat",
+          children: [child],
+        },
+      ],
+    },
+    metadata,
+  );
+  const created = await dispatch(
+    "createApprovalRoute",
+    { formId: form.id },
+    metadata,
+  );
+  const route = await dispatch(
+    "editApprovalRoute",
+    {
+      ...created,
+      definition: {
+        description: "",
+        steps: [
+          step("所属長", [{ key: id(), kind: "manager" }], {
+            conditions: [
+              {
+                key: id(),
+                operator: "eq",
+                source: { kind: "field", id: employee.id, type: "employee" },
+                value: fixture.manager.userId,
+              },
+            ],
+          }),
+        ],
+      },
+    },
+    metadata,
+  );
+  const simulate = (topLevelId: string, initialId: string, editedId: string) =>
+    dispatch(
+      "simulateApprovalRoute",
+      {
+        ...route,
+        version: "draft",
+        applicantId: fixture.applicant.userId,
+        formRevision: form.revision,
+        inputs: {
+          values: { [employee.id]: topLevelId },
+          rows: {
+            [repeatId]: {
+              nextIndex: 2,
+              removed: [],
+              initialValues: { [child.id]: initialId },
+              edited: { "1": { [child.id]: editedId } },
+            },
+          },
+        },
+      },
+      metadata,
+    );
+
+  const valid = fixture.manager.userId;
+  expect(
+    (await simulate(valid, valid, valid)).evaluation?.steps[0],
+  ).toMatchObject({
+    status: "ready",
+    conditions: [{ matched: true }],
+  });
+  for (const invalid of [
+    fixture.accountant.userId,
+    fixture.inactive.userId,
+    id(),
+  ]) {
+    await expect(simulate(invalid, valid, valid)).rejects.toThrow(
+      "INVALID_SIMULATION_VALUES",
+    );
+    await expect(simulate(valid, invalid, valid)).rejects.toThrow(
+      "INVALID_SIMULATION_VALUES",
+    );
+    await expect(simulate(valid, valid, invalid)).rejects.toThrow(
+      "INVALID_SIMULATION_VALUES",
+    );
+  }
+});

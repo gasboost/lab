@@ -390,6 +390,7 @@ export class SimulateApprovalRoute {
       };
     const { comparable, calculations } = new ApprovalFormValues(
       form.fields,
+      context.options,
     ).resolve(input.inputs.values, input.inputs.rows);
     const result = new ApprovalRouteEvaluation(directory).evaluate(
       definition,

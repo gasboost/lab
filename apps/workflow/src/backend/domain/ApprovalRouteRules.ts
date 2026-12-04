@@ -265,7 +265,9 @@ export class ApprovalConditionEvaluation {
 export class ApprovalFormValues {
   constructor(
     private readonly fields: FormField[],
-    private readonly options: Record<string, { id: string }[]> = {},
+    private readonly options: Readonly<
+      Partial<Record<string, readonly { id: string }[]>>
+    >,
   ) {}
 
   validate(input: Values): Values {
@@ -288,8 +290,10 @@ export class ApprovalFormValues {
             "INVALID_SIMULATION_VALUES",
             `${field.label}：入力値の形式を確認してください。`,
           );
-        const options = this.options[field.id];
-        if (options && !options.some(({ id }) => value === id))
+        if (
+          referenceTypes.some((type) => type === field.type) &&
+          !this.options[field.id]?.some(({ id }) => value === id)
+        )
           throw new ApprovalRouteError(
             "INVALID_SIMULATION_VALUES",
             `${field.label}：選択できる値を指定してください。`,

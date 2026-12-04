@@ -1,12 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import {
-  ArrowDown,
-  ArrowUp,
-  Copy,
-  GripVertical,
-  Plus,
-  Trash2,
-} from "lucide-react";
+import { Copy, Plus, Trash2 } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -29,6 +22,7 @@ import {
 import { type FieldType, referenceTypes } from "../../../shared/requestForm";
 import { valueCategory } from "../../../shared/requestFormRules";
 import { controlClass } from "../request-forms/FieldEditor";
+import { ApprovalRouteCanvas } from "./ApprovalRouteCanvas";
 
 type Detail = AppType["getApprovalRoute"]["result"];
 type Options = Detail["options"];
@@ -97,7 +91,6 @@ export function ApprovalRouteEditor({
     defaultValues: detail.draft,
   });
   const steps = useWatch({ control: form.control, name: "steps" }) ?? [];
-  const [dragged, setDragged] = useState<string | null>(null);
   const [version, setVersion] = useState<"draft" | "published">("draft");
   const [active, setActive] = useState<string | null>(null);
   const showingPublished = version === "published" && detail.published !== null;
@@ -201,104 +194,18 @@ export function ApprovalRouteEditor({
           />
         )}
       </label>
-      <div className="grid items-start gap-5 lg:grid-cols-2">
-        <section
-          aria-label="承認フロー"
-          className="rounded-xl border bg-muted/60 p-4"
-        >
-          <div className="mx-auto w-fit rounded-full border bg-background px-4 py-1.5 text-sm font-medium">
-            申請
-          </div>
-          <ol aria-label="承認ステップの順序">
-            {shownSteps.map((step, index) => (
-              <li
-                key={step.id}
-                onDragOver={(event) => {
-                  if (dragged && editing) event.preventDefault();
-                }}
-                onDrop={(event) => {
-                  if (!editing || !dragged) return;
-                  event.preventDefault();
-                  move(dragged, index);
-                  setDragged(null);
-                }}
-              >
-                <ArrowDown
-                  className="mx-auto my-1 size-5 text-muted-foreground"
-                  aria-hidden="true"
-                />
-                <div
-                  className={`flex items-center gap-1 rounded-lg border bg-background px-2 py-1.5 ${active === step.id ? "border-primary ring-1 ring-primary" : ""}`}
-                >
-                  {editing && (
-                    <span
-                      draggable={!busy}
-                      onDragStart={(event) => {
-                        event.dataTransfer.effectAllowed = "move";
-                        event.dataTransfer.setData("text/plain", step.id);
-                        setDragged(step.id);
-                      }}
-                      onDragEnd={() => setDragged(null)}
-                      className="cursor-grab px-1 text-muted-foreground"
-                      aria-hidden="true"
-                    >
-                      <GripVertical className="size-4" />
-                    </span>
-                  )}
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    className="min-w-0 flex-1 justify-start"
-                    aria-pressed={active === step.id}
-                    onClick={() => setActive(step.id)}
-                  >
-                    <span className="truncate">
-                      {step.name || "名称未入力"}
-                    </span>
-                  </Button>
-                  {step.conditions.length > 0 && (
-                    <span className="text-xs text-muted-foreground">
-                      条件付き
-                    </span>
-                  )}
-                  {editing && (
-                    <>
-                      <Button
-                        type="button"
-                        size="icon"
-                        variant="ghost"
-                        aria-label={`${step.name || "ステップ"}を上へ`}
-                        disabled={busy || index === 0}
-                        onClick={() => move(step.id, index - 1)}
-                      >
-                        <ArrowUp />
-                      </Button>
-                      <Button
-                        type="button"
-                        size="icon"
-                        variant="ghost"
-                        aria-label={`${step.name || "ステップ"}を下へ`}
-                        disabled={busy || index === steps.length - 1}
-                        onClick={() => move(step.id, index + 1)}
-                      >
-                        <ArrowDown />
-                      </Button>
-                    </>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ol>
-          <ArrowDown
-            className="mx-auto my-1 size-5 text-muted-foreground"
-            aria-hidden="true"
+      <div className="grid min-w-0 grid-cols-1 items-start gap-5">
+        <section>
+          <ApprovalRouteCanvas
+            steps={shownSteps}
+            active={active}
+            onSelect={setActive}
+            onMove={editing ? move : undefined}
+            busy={busy}
           />
-          <div className="mx-auto w-fit rounded-full border bg-background px-4 py-1.5 text-sm font-medium">
-            承認完了
-          </div>
           {editing && (
             <Button
-              className="mt-4 w-full"
+              className="mt-3"
               type="button"
               variant="outline"
               disabled={busy}

@@ -1,7 +1,7 @@
 import { AppsScriptRpcError } from "@gasboost/client";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, Workflow } from "lucide-react";
+import { Workflow } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -30,6 +30,7 @@ import { approvalRoutePermissions, policy } from "../../../shared/policy";
 import { referenceTypes } from "../../../shared/requestForm";
 import { controlClass } from "../request-forms/FieldEditor";
 import { RequestFormPreview } from "../request-forms/RequestFormPreview";
+import { ApprovalRouteCanvas } from "./ApprovalRouteCanvas";
 import {
   ApprovalRouteEditor,
   masterLabels,
@@ -513,15 +514,10 @@ function RoutePreview({
       {definition.steps.length === 0 && (
         <p>ステップなし。自動承認となります。</p>
       )}
-      <ol aria-label="承認経路">
-        {definition.steps.map((step, index) => (
+      <ApprovalRouteCanvas steps={definition.steps} />
+      <ol aria-label="承認経路" className="space-y-3">
+        {definition.steps.map((step) => (
           <li key={step.id}>
-            {index > 0 && (
-              <ArrowDown
-                className="mx-auto my-1 size-6 text-muted-foreground"
-                aria-hidden="true"
-              />
-            )}
             <Card>
               <CardHeader>
                 <CardTitle>{step.name}</CardTitle>
