@@ -9,7 +9,6 @@ import { employeeTable } from "./employeeTable";
 import { officeTable } from "./officeTable";
 import { organizationTable } from "./organizationTable";
 import { positionTable } from "./positionTable";
-import { requestFormTable } from "./requestFormTable";
 
 const masterTables = {
   organization: organizationTable.name,
@@ -27,10 +26,13 @@ export class SheetRequestFormWrites implements RequestFormWrites {
     actorId: string,
     work: () => T,
     masters: readonly PublicationMaster[] = [],
+    definitions: readonly ("requestForms" | "approvalRoutes")[] = [
+      "requestForms",
+    ],
   ): T {
     const tables = [
       employeeTable.name,
-      requestFormTable.name,
+      ...definitions,
       ...masters.map((master) => masterTables[master]),
     ].map((name) => this.db.definition(name));
     // Match SheetDB's transaction lock order. Upsert/delete borrow the lock on this instance.

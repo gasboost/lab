@@ -11,6 +11,7 @@ import {
 } from "@gasboost/auth-app";
 import { asValue } from "awilix";
 import {
+  approvalRoutePermissions,
   employeeManagement,
   officeManagement,
   organizationManagement,
@@ -19,6 +20,7 @@ import {
   requestFormPermissions,
 } from "../shared/policy";
 import { authorizationTables } from "../shared/tables";
+import { approvalRouteTable } from "./infrastructure/approvalRouteTable";
 import { employeeTable } from "./infrastructure/employeeTable";
 import { officeTable } from "./infrastructure/officeTable";
 import { organizationTable } from "./infrastructure/organizationTable";
@@ -28,6 +30,19 @@ import { auth, createAuthorizationServices } from "./lib/auth";
 import { bootstrap } from "./lib/bootstrap";
 import { createDB, type DB } from "./lib/db";
 import { templateValue } from "./lib/templateValue";
+import {
+  createApprovalRoute,
+  deleteApprovalRoute,
+  duplicateApprovalRoute,
+  editApprovalRoute,
+  getApprovalRoute,
+  listApprovalRoutes,
+  previewApprovalRoute,
+  publishApprovalRoute,
+  republishApprovalRoute,
+  retireApprovalRoute,
+  simulateApprovalRoute,
+} from "./presentation/ApprovalRouteRpc";
 import { diMiddleware } from "./presentation/diMiddleware";
 import {
   type ManagementState,
@@ -110,6 +125,18 @@ const preloadFormList = preloadManagement(
   positionTable.name,
 );
 const preloadFormWrite = preloadManagement();
+const preloadRoute = preloadManagement(approvalRouteTable.name);
+const preloadRouteList = preloadManagement(
+  approvalRouteTable.name,
+  requestFormTable.name,
+);
+const preloadRouteDetail = preloadManagement(
+  approvalRouteTable.name,
+  requestFormTable.name,
+  organizationTable.name,
+  officeTable.name,
+  positionTable.name,
+);
 
 const managementAuthorization =
   (
@@ -145,6 +172,61 @@ const app = new AppsScript()
   .use(authentication(auth))
   .use(diMiddleware)
   .use(managementErrors)
+  .call("listApprovalRoutes", listApprovalRoutes, [
+    preloadRouteList,
+    managementAuthorization(approvalRoutePermissions.list),
+    requireManagementAccess,
+  ])
+  .call("getApprovalRoute", getApprovalRoute, [
+    preloadRouteDetail,
+    managementAuthorization(approvalRoutePermissions.read),
+    requireManagementAccess,
+  ])
+  .call("createApprovalRoute", createApprovalRoute, [
+    preloadFormWrite,
+    managementAuthorization(approvalRoutePermissions.create),
+    requireManagementAccess,
+  ])
+  .call("editApprovalRoute", editApprovalRoute, [
+    preloadFormWrite,
+    managementAuthorization(approvalRoutePermissions.edit),
+    requireManagementAccess,
+  ])
+  .call("duplicateApprovalRoute", duplicateApprovalRoute, [
+    preloadFormWrite,
+    managementAuthorization(approvalRoutePermissions.duplicate),
+    requireManagementAccess,
+  ])
+  .call("publishApprovalRoute", publishApprovalRoute, [
+    preloadRoute,
+    managementAuthorization(approvalRoutePermissions.publish),
+    requireManagementAccess,
+  ])
+  .call("retireApprovalRoute", retireApprovalRoute, [
+    preloadFormWrite,
+    managementAuthorization(approvalRoutePermissions.retire),
+    requireManagementAccess,
+  ])
+  .call("republishApprovalRoute", republishApprovalRoute, [
+    preloadRoute,
+    managementAuthorization(approvalRoutePermissions.republish),
+    requireManagementAccess,
+  ])
+  .call("deleteApprovalRoute", deleteApprovalRoute, [
+    preloadFormWrite,
+    managementAuthorization(approvalRoutePermissions.delete),
+    requireManagementAccess,
+  ])
+  .call("previewApprovalRoute", previewApprovalRoute, [
+    preloadRouteDetail,
+    managementAuthorization(approvalRoutePermissions.preview),
+    requireManagementAccess,
+  ])
+  .call("simulateApprovalRoute", simulateApprovalRoute, [
+    preloadRouteDetail,
+    managementAuthorization(approvalRoutePermissions.simulate),
+    requireManagementAccess,
+  ])
   .call("listRequestForms", listRequestForms, [
     preloadFormList,
     managementAuthorization(requestFormPermissions.list),

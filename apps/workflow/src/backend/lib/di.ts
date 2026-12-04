@@ -1,5 +1,21 @@
 import { asFunction, asValue, createContainer, InjectionMode } from "awilix";
 import {
+  ApprovalRoutePublication,
+  type ApprovalRouteRepository,
+  ApprovalRoutes,
+  CreateApprovalRoute,
+  DeleteApprovalRoute,
+  DuplicateApprovalRoute,
+  EditApprovalRoute,
+  GetApprovalRoute,
+  ListApprovalRoutes,
+  PreviewApprovalRoute,
+  PublishApprovalRoute,
+  RepublishApprovalRoute,
+  RetireApprovalRoute,
+  SimulateApprovalRoute,
+} from "../application/approvalRoutes";
+import {
   CreateEmployee,
   type EmployeeAccounts,
   type EmployeeRepository,
@@ -51,6 +67,7 @@ import {
   type Transaction,
 } from "../application/Staffing";
 import { AppsScriptEmployeeAccounts } from "../infrastructure/AppsScriptEmployeeAccounts";
+import { SheetApprovalRouteRepository } from "../infrastructure/SheetApprovalRouteRepository";
 import { SheetEmployeeRepository } from "../infrastructure/SheetEmployeeRepository";
 import { SheetOfficeRepository } from "../infrastructure/SheetOfficeRepository";
 import { SheetOrganizationRepository } from "../infrastructure/SheetOrganizationRepository";
@@ -61,6 +78,21 @@ import { auth, authorizationServices, repository } from "./auth";
 import { type DB, db } from "./db";
 
 type Dependencies = {
+  approvalRouteRepository: ApprovalRouteRepository;
+  approvalRoutes: ApprovalRoutes;
+  approvalRoutePublication: ApprovalRoutePublication;
+  listApprovalRoutes: ListApprovalRoutes;
+  getApprovalRoute: GetApprovalRoute;
+  createApprovalRoute: CreateApprovalRoute;
+  editApprovalRoute: EditApprovalRoute;
+  duplicateApprovalRoute: DuplicateApprovalRoute;
+  publishApprovalRoute: PublishApprovalRoute;
+  retireApprovalRoute: RetireApprovalRoute;
+  republishApprovalRoute: RepublishApprovalRoute;
+  deleteApprovalRoute: DeleteApprovalRoute;
+  previewApprovalRoute: PreviewApprovalRoute;
+  simulateApprovalRoute: SimulateApprovalRoute;
+
   db: DB;
   authorizationServices: typeof authorizationServices;
   employeeRepository: EmployeeRepository;
@@ -109,6 +141,74 @@ export const container = createContainer<Dependencies>({
 });
 
 container.register({
+  approvalRouteRepository: asFunction(
+    ({ db }: Dependencies) => new SheetApprovalRouteRepository(db),
+  ).scoped(),
+  approvalRoutes: asFunction(
+    ({
+      approvalRouteRepository,
+      requestForms,
+      employeeRepository,
+      organizationRepository,
+      officeRepository,
+      positionRepository,
+    }: Dependencies) =>
+      new ApprovalRoutes(
+        approvalRouteRepository,
+        requestForms,
+        employeeRepository,
+        organizationRepository,
+        officeRepository,
+        positionRepository,
+      ),
+  ).scoped(),
+  approvalRoutePublication: asFunction(
+    ({ approvalRoutes }: Dependencies) =>
+      new ApprovalRoutePublication(approvalRoutes),
+  ).scoped(),
+  listApprovalRoutes: asFunction(
+    ({ approvalRoutes }: Dependencies) =>
+      new ListApprovalRoutes(approvalRoutes),
+  ).scoped(),
+  getApprovalRoute: asFunction(
+    ({ approvalRoutes }: Dependencies) => new GetApprovalRoute(approvalRoutes),
+  ).scoped(),
+  createApprovalRoute: asFunction(
+    ({ approvalRoutes }: Dependencies) =>
+      new CreateApprovalRoute(approvalRoutes),
+  ).scoped(),
+  editApprovalRoute: asFunction(
+    ({ approvalRoutes }: Dependencies) => new EditApprovalRoute(approvalRoutes),
+  ).scoped(),
+  duplicateApprovalRoute: asFunction(
+    ({ approvalRoutes }: Dependencies) =>
+      new DuplicateApprovalRoute(approvalRoutes),
+  ).scoped(),
+  publishApprovalRoute: asFunction(
+    ({ approvalRoutePublication }: Dependencies) =>
+      new PublishApprovalRoute(approvalRoutePublication),
+  ).scoped(),
+  retireApprovalRoute: asFunction(
+    ({ approvalRoutes }: Dependencies) =>
+      new RetireApprovalRoute(approvalRoutes),
+  ).scoped(),
+  republishApprovalRoute: asFunction(
+    ({ approvalRoutePublication }: Dependencies) =>
+      new RepublishApprovalRoute(approvalRoutePublication),
+  ).scoped(),
+  deleteApprovalRoute: asFunction(
+    ({ approvalRoutes }: Dependencies) =>
+      new DeleteApprovalRoute(approvalRoutes),
+  ).scoped(),
+  previewApprovalRoute: asFunction(
+    ({ approvalRoutes }: Dependencies) =>
+      new PreviewApprovalRoute(approvalRoutes),
+  ).scoped(),
+  simulateApprovalRoute: asFunction(
+    ({ approvalRoutes, previewRequestForm }: Dependencies) =>
+      new SimulateApprovalRoute(approvalRoutes, previewRequestForm),
+  ).scoped(),
+
   previewRequestForm: asFunction(
     ({
       employeeRepository,
@@ -155,6 +255,7 @@ container.register({
   ).scoped(),
   requestFormPublication: asFunction(
     ({
+      approvalRouteRepository,
       requestForms,
       employeeRepository,
       organizationRepository,
@@ -167,6 +268,7 @@ container.register({
         organizationRepository,
         officeRepository,
         positionRepository,
+        approvalRouteRepository,
       ),
   ).scoped(),
   publishRequestForm: asFunction(
@@ -181,7 +283,8 @@ container.register({
     ({ requestForms }: Dependencies) => new RetireRequestForm(requestForms),
   ).scoped(),
   deleteRequestForm: asFunction(
-    ({ requestForms }: Dependencies) => new DeleteRequestForm(requestForms),
+    ({ requestForms, approvalRouteRepository }: Dependencies) =>
+      new DeleteRequestForm(requestForms, approvalRouteRepository),
   ).scoped(),
   db: asValue(db),
   authorizationServices: asValue(authorizationServices),

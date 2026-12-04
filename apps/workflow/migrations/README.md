@@ -4,7 +4,7 @@
 
 ## demo 環境のデプロイ
 
-demo の既存6テーブルは `0001` の baseline 登録済みです。`0002` は `positions` を、`0003` は `organizations` と `employees` を、`0004` は `requestForms` を追加します。次の読み取りコマンドで適用済みと未適用のマイグレーションを確認できます。
+demo の既存6テーブルは `0001` の baseline 登録済みです。`0002` は `positions` を、`0003` は `organizations` と `employees` を、`0004` は `requestForms` を、`0005` はフォームIDを主キーとする `approvalRoutes` を追加します。次の読み取りコマンドで適用済みと未適用のマイグレーションを確認できます。
 
 ```sh
 pnpm exec gasboost migrate status --spreadsheet-id "$SPREADSHEET_ID"

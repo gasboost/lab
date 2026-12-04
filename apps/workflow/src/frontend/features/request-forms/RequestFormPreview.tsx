@@ -1,14 +1,13 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
-import { z } from "zod";
+import type { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import type { AppType } from "../../../backend/main";
 import {
   type FormField,
-  fieldValue,
   type RequestFormDefinition,
   referenceTypes,
 } from "../../../shared/requestForm";
@@ -17,37 +16,18 @@ import {
   scalarError,
   valueCategory,
 } from "../../../shared/requestFormRules";
+import {
+  evaluated,
+  type FileMetadata,
+  previewSchema,
+  type RepeatRows,
+  rowCount,
+  type Values,
+} from "../../../shared/requestFormValues";
 import { controlClass } from "./FieldEditor";
 
 type PreviewContext = AppType["previewRequestForm"]["result"];
-const fileMetadata = z.object({
-  name: z.string(),
-  type: z.string(),
-  size: z.number(),
-});
-const valuesSchema = z.record(
-  z.string(),
-  z.union([fieldValue, z.array(fileMetadata)]),
-);
-const rowIndex = z.number().int().nonnegative();
-const repeatSchema = z.object({
-  nextIndex: rowIndex,
-  removed: z.array(rowIndex),
-  edited: z.record(z.string(), valuesSchema),
-  initialValues: valuesSchema,
-});
-const previewSchema = z.object({
-  values: valuesSchema,
-  rows: z.record(z.string(), repeatSchema),
-});
-type Values = z.infer<typeof valuesSchema>;
-type RepeatRows = z.infer<typeof repeatSchema>;
 type RepeatField = Extract<FormField, { type: "repeat" }>;
-
-function rowCount(rows: RepeatRows) {
-  return rows.nextIndex - rows.removed.length;
-}
-type FileMetadata = z.infer<typeof fileMetadata>;
 
 function optionsFor(field: FormField, context: PreviewContext) {
   if (field.type === "select") {
@@ -70,80 +50,6 @@ function initialValues(fields: FormField[], context: PreviewContext): Values {
         : [[field.id, initial]];
     }),
   );
-}
-
-function decimalParts(value: number) {
-  const [mantissa = "0", exponent = "0"] = String(value).split(/e/i);
-  const [integer = "0", fraction = ""] = mantissa.split(".");
-  return {
-    coefficient: BigInt(integer + fraction),
-    scale: fraction.length - Number(exponent),
-  };
-}
-
-function multiply(left: number, right: number) {
-  if (!Number.isFinite(left) || !Number.isFinite(right)) return Infinity;
-  const a = decimalParts(left);
-  const b = decimalParts(right);
-  return Number(`${a.coefficient * b.coefficient}e${-a.scale - b.scale}`);
-}
-
-function sum(values: { value: number; count: number }[]) {
-  if (values.some(({ value }) => !Number.isFinite(value))) return Infinity;
-  const parts = values.map(({ value, count }) => ({
-    ...decimalParts(value),
-    count,
-  }));
-  const scale = parts.reduce((max, part) => Math.max(max, part.scale), 0);
-  const total = parts.reduce(
-    (value, part) =>
-      value +
-      part.coefficient * BigInt(part.count) * 10n ** BigInt(scale - part.scale),
-    0n,
-  );
-  return Number(`${total}e${-scale}`);
-}
-
-function evaluated(
-  fields: FormField[],
-  values: Values,
-  rows: Record<string, RepeatRows> = {},
-): Values {
-  const result = { ...values };
-  const calculated = new Set<string>();
-  const byId = new Map(fields.map((field) => [field.id, field]));
-  function evaluate(id: string): Values[string] | undefined {
-    const field = byId.get(id);
-    if (!field?.formula || calculated.has(id)) return result[id];
-    const { formula } = field;
-    let number: number | undefined;
-    if (formula.operation === "multiply") {
-      const left = evaluate(formula.leftId);
-      const right = evaluate(formula.rightId);
-      if (typeof left === "number" && typeof right === "number")
-        number = multiply(left, right);
-    } else {
-      const repeat = byId.get(formula.repeatId);
-      const details = rows[formula.repeatId];
-      if (repeat?.type === "repeat" && details) {
-        const edited = Object.values(details.edited);
-        const uneditedCount = rowCount(details) - edited.length;
-        const entries = edited.map((values) => ({ values, count: 1 }));
-        if (uneditedCount > 0)
-          entries.push({ values: details.initialValues, count: uneditedCount });
-        const parts = entries.flatMap(({ values, count }) => {
-          const amount = evaluated(repeat.children, values)[formula.childId];
-          return typeof amount === "number" ? [{ value: amount, count }] : [];
-        });
-        number = sum(parts);
-      }
-    }
-    if (number !== undefined) result[id] = number;
-    calculated.add(id);
-    return number;
-  }
-  for (const field of fields) evaluate(field.id);
-  return result;
 }
 
 function acceptedFormat(file: FileMetadata, format: string) {
@@ -228,9 +134,13 @@ function validate(
 export function RequestFormPreview({
   definition,
   context,
+  onSimulate,
+  simulating,
 }: {
   definition: RequestFormDefinition;
   context: PreviewContext;
+  onSimulate?: (input: z.output<typeof previewSchema>) => void;
+  simulating?: boolean;
 }) {
   const [validated, setValidated] = useState(false);
   const [defaults] = useState(() => ({
@@ -296,7 +206,10 @@ export function RequestFormPreview({
         <form
           noValidate
           className="max-w-2xl space-y-5"
-          onSubmit={form.handleSubmit(() => setValidated(true))}
+          onSubmit={form.handleSubmit((input) => {
+            setValidated(true);
+            onSimulate?.(input);
+          })}
         >
           {definition.fields.map((field) => {
             if (field.type !== "repeat") {
@@ -329,7 +242,9 @@ export function RequestFormPreview({
               )
             );
           })}
-          <Button type="submit">入力を確認</Button>
+          <Button type="submit" disabled={simulating}>
+            {onSimulate ? "シミュレーションを実行" : "入力を確認"}
+          </Button>
           {validated && (
             <p role="status">
               {invalid
