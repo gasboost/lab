@@ -16,11 +16,27 @@ export const requestFormPermissions = {
   delete: { requestForms: ["delete"] },
   preview: { requestForms: ["preview"] },
 } as const;
+export const approvalRoutePermissions = {
+  list: { approvalRoutes: ["list"] },
+  read: { approvalRoutes: ["read"] },
+  create: { approvalRoutes: ["create"] },
+  edit: { approvalRoutes: ["edit"] },
+  duplicate: { approvalRoutes: ["duplicate"] },
+  publish: { approvalRoutes: ["publish"] },
+  retire: { approvalRoutes: ["retire"] },
+  republish: { approvalRoutes: ["republish"] },
+  delete: { approvalRoutes: ["delete"] },
+  preview: { approvalRoutes: ["preview"] },
+  simulate: { approvalRoutes: ["simulate"] },
+} as const;
 const masterManagement = {
   ...officeManagement,
   ...positionManagement,
   ...organizationManagement,
   ...employeeManagement,
+  approvalRoutes: Object.values(approvalRoutePermissions).map(
+    ({ approvalRoutes: [operation] }) => operation,
+  ),
   requestForms: [
     "list",
     "read",

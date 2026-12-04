@@ -10,6 +10,7 @@ import {
   useNavigate,
 } from "react-router-dom";
 import {
+  approvalRoutePermissions,
   employeeManagement,
   officeManagement,
   organizationManagement,
@@ -19,6 +20,7 @@ import {
 } from "../../shared/policy";
 import { routes } from "../../shared/routes";
 import { AuthProvider, useAuth } from "../contexts/AuthContext";
+import { ApprovalRoutesPage } from "../features/approval-routes/ApprovalRoutesPage";
 import { EmployeesPage } from "../features/employees/EmployeesPage";
 import { OfficesPage } from "../features/offices/OfficesPage";
 import { OrganizationsPage } from "../features/organizations/OrganizationsPage";
@@ -89,6 +91,18 @@ export function AuthApp({ sessionEffects }: { sessionEffects?: ReactNode }) {
                 <Route
                   path={routes.requestForms}
                   element={<RequestFormsPage />}
+                />
+              </Route>
+              <Route
+                element={
+                  <PermissionGuard
+                    requirement={approvalRoutePermissions.list}
+                  />
+                }
+              >
+                <Route
+                  path={routes.approvalRoutes}
+                  element={<ApprovalRoutesPage />}
                 />
               </Route>
               <Route

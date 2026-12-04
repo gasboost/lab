@@ -6,6 +6,7 @@ import { Office } from "../../src/backend/domain/Office";
 import { Organization } from "../../src/backend/domain/Organization";
 import { Position } from "../../src/backend/domain/Position";
 import { RequestForm } from "../../src/backend/domain/RequestForm";
+import { approvalRouteTable } from "../../src/backend/infrastructure/approvalRouteTable";
 import { employeeTable } from "../../src/backend/infrastructure/employeeTable";
 import { officeTable } from "../../src/backend/infrastructure/officeTable";
 import { organizationTable } from "../../src/backend/infrastructure/organizationTable";
@@ -598,6 +599,7 @@ describe("申請フォームのSheets読み取りとロック", () => {
 
     const beforeLock = [...managementTables, requestFormTable.name];
     const afterLock = [
+      approvalRouteTable.name,
       employeeTable.name,
       positionTable.name,
       requestFormTable.name,
@@ -609,11 +611,11 @@ describe("申請フォームのSheets読み取りとロック", () => {
     );
     expect(lockStatus).toEqual([
       [false, false, false, false],
-      [true, true, true],
+      [true, true, true, true],
     ]);
     expect(
       afterLock.map((table) => cache.get(`${spreadsheetId}:${table}`)),
-    ).toEqual([null, null, null]);
+    ).toEqual([null, null, null, null]);
   });
 });
 

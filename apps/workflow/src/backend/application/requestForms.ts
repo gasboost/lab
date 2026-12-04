@@ -3,7 +3,9 @@ import {
   referenceTypes,
 } from "../../shared/requestForm";
 import { definitionErrors } from "../../shared/requestFormRules";
+import { ApprovalRouteForm } from "../domain/ApprovalRouteRules";
 import { RequestForm, RequestFormError } from "../domain/RequestForm";
+import type { ApprovalRouteRepository } from "./approvalRoutes";
 import type { EmployeeRepository } from "./employees";
 import type { OfficeRepository } from "./offices";
 import type { OrganizationRepository } from "./organizations";
@@ -27,6 +29,7 @@ export interface RequestFormWrites {
     actorId: string,
     work: () => T,
     masters?: readonly PublicationMaster[],
+    definitions?: readonly ("requestForms" | "approvalRoutes")[],
   ): T;
 }
 
@@ -163,6 +166,7 @@ export class RequestFormPublication {
     private readonly organizations: OrganizationRepository,
     private readonly offices: OfficeRepository,
     private readonly positions: PositionRepository,
+    private readonly routes: ApprovalRouteRepository,
   ) {}
 
   withForm(
@@ -192,6 +196,7 @@ export class RequestFormPublication {
         return publish(form);
       },
       masters,
+      ["requestForms", "approvalRoutes"],
     );
   }
 
@@ -247,6 +252,16 @@ export class RequestFormPublication {
         );
       }
     }
+    const [route] = this.routes.find({ formId: form.id });
+    const published = route?.status === "published" ? route.published : null;
+    if (published) {
+      const errors = new ApprovalRouteForm(form.draft).errors(published);
+      if (errors.length)
+        throw new RequestFormError(
+          "INCOMPATIBLE_APPROVAL_ROUTE",
+          errors.join("\n"),
+        );
+    }
     form.publish(this.forms.newId());
     this.forms.repository.save(form);
     return { id: form.id, revision: form.revision };
@@ -299,16 +314,29 @@ export class RetireRequestForm {
 }
 
 export class DeleteRequestForm {
-  constructor(private readonly forms: RequestForms) {}
+  constructor(
+    private readonly forms: RequestForms,
+    private readonly routes: ApprovalRouteRepository,
+  ) {}
 
   execute({ id, revision }: FormRevision, actorId: string) {
-    return this.forms.writes.execute(actorId, () => {
-      const form = this.forms.get(id, revision);
-      form.checkDeletable();
-      // Unpublished forms are physically removed, so save cannot represent this operation.
-      this.forms.repository.delete(form);
-      return null;
-    });
+    return this.forms.writes.execute(
+      actorId,
+      () => {
+        const form = this.forms.get(id, revision);
+        form.checkDeletable();
+        if (this.routes.find({ formId: id }).length)
+          throw new RequestFormError(
+            "FORM_HAS_APPROVAL_ROUTE",
+            "関連する承認経路を先に削除してください。",
+          );
+        // Unpublished forms are physically removed, so save cannot represent this operation.
+        this.forms.repository.delete(form);
+        return null;
+      },
+      [],
+      ["requestForms", "approvalRoutes"],
+    );
   }
 }
 

@@ -7,10 +7,12 @@ import {
   LogOut,
   Network,
   Users,
+  Workflow,
 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { Link, NavLink, Outlet } from "react-router-dom";
 import {
+  approvalRoutePermissions,
   employeeManagement,
   officeManagement,
   organizationManagement,
@@ -98,6 +100,16 @@ export function AppLayout() {
               <NavLink to={routes.requestForms} className={navItem}>
                 <ClipboardList className="size-4" aria-hidden="true" />
                 申請フォーム管理
+              </NavLink>
+            )}
+          {user &&
+            policy.can(
+              user.data.permissions,
+              approvalRoutePermissions.list,
+            ) && (
+              <NavLink to={routes.approvalRoutes} className={navItem}>
+                <Workflow className="size-4" aria-hidden="true" />
+                承認経路管理
               </NavLink>
             )}
         </nav>
