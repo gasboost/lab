@@ -1,10 +1,23 @@
 import { expect, it, vi } from "vitest";
-import { SheetRequestRepository } from "../../src/backend/infrastructure/SheetRequestRepository";
+import {
+  SheetRequestRepository,
+  SheetRequestWrites,
+} from "../../src/backend/infrastructure/SheetRequestRepository";
 import { db } from "../../src/backend/lib/db";
-import { sheetGateway } from "../../src/backend/lib/sheets";
+import { sheetGateway, spreadsheetId } from "../../src/backend/lib/sheets";
 import { dispatch, field, step } from "../mocks/approvalRoute";
 import { installDrive } from "../mocks/drive";
 import { publish, requestFixture } from "../mocks/request";
+
+function deferred() {
+  let resolve: () => void = () => {
+    throw new Error("Promise not initialized.");
+  };
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
 
 it("uploads on selection, authorizes only saved references, and preserves saved files until the database write succeeds", async () => {
   const { applicant, manager, outsider } = await requestFixture();
@@ -181,3 +194,158 @@ it("uploads on selection, authorizes only saved references, and preserves saved 
     ),
   ).rejects.toThrow("REQUEST_NOT_DRAFT");
 });
+
+it.each(["saveRequestDraft", "submitRequest"] as const)(
+  "serializes overlapping %s RPCs without discarding the winning attachment or snapshot",
+  async (rpc) => {
+    const { applicant, manager } = await requestFixture();
+    const drive = installDrive();
+    const note = field("text", "用途");
+    const receipt = field("file", "領収書");
+    const definition = { name: "同時更新の申請", fields: [note, receipt] };
+    const approvalStep = step(
+      "用途を確認",
+      [{ key: Utilities.getUuid(), kind: "manager" }],
+      {
+        conditions: [
+          {
+            key: Utilities.getUuid(),
+            source: { kind: "field", id: note.id, type: "text" },
+            operator: "eq",
+            value: "先行",
+          },
+        ],
+      },
+    );
+    const route = { description: "経路", steps: [approvalStep] };
+    const { form } = await publish(definition, route, manager);
+    const { target } = await dispatch(
+      "prepareRequest",
+      { formId: form.id, applicantId: applicant.userId },
+      applicant.metadata,
+    );
+    const attachment = await dispatch(
+      "uploadRequestFile",
+      {
+        target,
+        file: {
+          name: "receipt.pdf",
+          type: "application/pdf",
+          content: "dGVzdA==",
+        },
+      },
+      applicant.metadata,
+    );
+    const saved = await dispatch(
+      "saveRequestDraft",
+      {
+        target,
+        input: { values: { [receipt.id]: [attachment.id] }, rows: {} },
+      },
+      applicant.metadata,
+    );
+    const draft = { id: saved.id, revision: saved.revision };
+    const locked = deferred();
+    const secondArrived = deferred();
+    const firstFinished = deferred();
+    const execute = SheetRequestWrites.prototype.execute;
+    const lockKey = `${spreadsheetId}:requests`;
+    const cache = CacheService.getScriptCache();
+    let count = 0;
+    let lockDuringContention: string | null = null;
+    const writes = vi
+      .spyOn(SheetRequestWrites.prototype, "execute")
+      .mockImplementation(async function (
+        this: SheetRequestWrites,
+        definitions,
+        work,
+      ) {
+        if (++count === 1) {
+          try {
+            return await execute.call(this, definitions, async () => {
+              locked.resolve();
+              await secondArrived.promise;
+              return work();
+            });
+          } finally {
+            firstFinished.resolve();
+          }
+        }
+        // The fake lock polls synchronously. Yield only its contending caller
+        // so the first RPC can finish on the same event loop.
+        lockDuringContention = cache.get(lockKey);
+        secondArrived.resolve();
+        await firstFinished.promise;
+        return execute.call(this, definitions, work);
+      });
+    const updates = vi.spyOn(sheetGateway, "update");
+    try {
+      const first = dispatch(
+        rpc,
+        {
+          target: draft,
+          input: {
+            values: { [note.id]: "先行", [receipt.id]: [attachment.id] },
+            rows: {},
+          },
+        },
+        applicant.metadata,
+      );
+      await Promise.race([locked.promise, first]);
+      const second = dispatch(
+        rpc,
+        {
+          target: draft,
+          input: { values: { [note.id]: "競合" }, rows: {} },
+        },
+        applicant.metadata,
+      );
+      const [winner, loser] = await Promise.allSettled([first, second]);
+      expect(writes).toHaveBeenCalledTimes(2);
+      expect(updates).toHaveBeenCalledTimes(1);
+      expect(lockDuringContention).toEqual(expect.any(String));
+      expect(cache.get(lockKey)).toBeNull();
+      expect(winner).toMatchObject({ status: "fulfilled" });
+      expect(loser).toMatchObject({
+        status: "rejected",
+        reason: expect.objectContaining({
+          message: expect.stringContaining(
+            rpc === "submitRequest" ? "REQUEST_NOT_DRAFT" : "STALE_REQUEST",
+          ),
+        }),
+      });
+      const result = await dispatch(
+        "getRequest",
+        { id: saved.id },
+        applicant.metadata,
+      );
+      expect(result.input.values).toEqual({
+        [note.id]: "先行",
+        [receipt.id]: [attachment.id],
+      });
+      expect(result.attachments).toEqual([attachment]);
+      expect(drive.trash).not.toHaveBeenCalled();
+      if (rpc === "submitRequest") {
+        expect(result.submission?.snapshot).toMatchObject({
+          form: definition,
+          route,
+          evaluation: {
+            steps: [
+              {
+                id: approvalStep.id,
+                status: "ready",
+                conditions: [{ value: "先行", matched: true }],
+              },
+            ],
+          },
+        });
+      } else {
+        expect(result.submission).toBeNull();
+      }
+    } finally {
+      secondArrived.resolve();
+      writes.mockRestore();
+      updates.mockRestore();
+    }
+  },
+);

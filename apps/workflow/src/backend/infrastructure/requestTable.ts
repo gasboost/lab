@@ -1,6 +1,6 @@
 import { defineTable } from "@gasboost/table";
 import { z } from "zod";
-import type { requestPayloadCellCount } from "../../shared/requestInputs";
+import type { requestPayloadCellCount } from "../../shared/requestStorage";
 
 // A single row keeps the aggregate atomic, including snapshots larger than one Sheets cell.
 export const requestPayloadColumns = [

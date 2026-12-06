@@ -9,9 +9,6 @@ import { matchesValueType, valueCategory } from "./requestFormRules";
 import { evaluated, type RepeatRows, type Values } from "./requestFormValues";
 import { type InputContext, validateField } from "./requestValidation";
 
-export const requestPayloadCellCodePoints = 24_000;
-export const requestPayloadCellCount = 24;
-
 const fileIds = z.array(z.string().min(1));
 const scalarInputs = z.record(z.uuid(), z.union([fieldValue, fileIds]));
 export const requestInputs = z.strictObject({
@@ -44,7 +41,7 @@ export function attachmentIds(input: RequestInputs) {
 export function prepareInputs(
   fields: FormField[],
   input: RequestInputs,
-  attachments: ReadonlyMap<string, Attachment>,
+  findAttachment: (id: string) => Attachment | undefined,
   context: InputContext,
   mode: "carry" | "draft" | "submit",
   previousTypes?: Readonly<Record<string, FieldType>>,
@@ -52,12 +49,20 @@ export function prepareInputs(
   const errors: string[] = [];
   const used = new Set<string>();
   const submitting = mode === "submit";
+  const strict = mode !== "carry";
   const collect = (
     group: FormField[],
     values: RequestInputs["values"],
     prefix: string,
   ) => {
     const kept: RequestInputs["values"] = {};
+    if (strict) {
+      const known = new Set(group.map(({ id }) => id));
+      for (const id of Object.keys(values)) {
+        if (!known.has(id))
+          errors.push(`${prefix}未定義の入力項目です（${id}）。`);
+      }
+    }
     const usable: Values = {};
     for (const field of group) {
       const value = values[field.id];
@@ -76,12 +81,12 @@ export function prepareInputs(
         continue;
       if (field.type === "file" && Array.isArray(value)) {
         const files = value.flatMap((id) => {
-          const file = attachments.get(id);
+          const file = findAttachment(id);
           if (file && !used.has(id)) {
             used.add(id);
             return [file];
           }
-          if (mode !== "carry")
+          if (strict)
             errors.push(
               `${prefix}${field.label}：添付ファイルを確認してください。`,
             );
@@ -101,7 +106,7 @@ export function prepareInputs(
       ) {
         kept[field.id] = value;
         usable[field.id] = value;
-      } else if (mode !== "carry") {
+      } else if (strict) {
         errors.push(
           `${prefix}${field.label}：入力値の形式を確認してください。`,
         );
@@ -109,7 +114,11 @@ export function prepareInputs(
     }
     return { kept, usable };
   };
-  if (mode !== "carry") {
+  if (strict) {
+    const known = new Set(fields.map(({ id }) => id));
+    for (const id of Object.keys(input.rows)) {
+      if (!known.has(id)) errors.push(`未定義の繰り返し項目です（${id}）。`);
+    }
     for (const field of fields) {
       if (
         (field.type === "repeat" && input.values[field.id] !== undefined) ||
@@ -171,8 +180,7 @@ export function prepareInputs(
     let rowIndex = 0;
     rows[field.id] = entered.flatMap(({ id, values }, index) => {
       if (rowIds.has(id)) {
-        if (mode !== "carry")
-          errors.push(`${field.label}：明細IDが重複しています。`);
+        if (strict) errors.push(`${field.label}：明細IDが重複しています。`);
         return [];
       }
       rowIds.add(id);

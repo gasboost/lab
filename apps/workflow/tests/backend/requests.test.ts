@@ -8,6 +8,24 @@ it("lists only published and scoped forms, saves an incomplete draft, and reopen
   const { manager, applicant, outsider, fixture } = await requestFixture();
   const reason = field("text", "目的", { required: true });
   const option = field("select", "選択", { options: ["旧", "新"] });
+  const deleted = field("textarea", "旧備考");
+  const keptChild = field("text", "品目");
+  const deletedChild = field("textarea", "旧明細備考");
+  const repeat = {
+    id: id(),
+    type: "repeat" as const,
+    label: "明細",
+    description: "",
+    required: false,
+    children: [keptChild, deletedChild],
+  };
+  const deletedRepeat = {
+    ...repeat,
+    id: id(),
+    label: "旧明細",
+    children: [field("text", "旧品目")],
+  };
+  const rowId = id();
   const definition = {
     name: "出張",
     description: "出張の申請",
@@ -18,7 +36,7 @@ it("lists only published and scoped forms, saves an incomplete draft, and reopen
         { kind: "organization" as const, id: fixture.section.id },
       ],
     },
-    fields: [reason, fixture.expense, option],
+    fields: [reason, fixture.expense, option, deleted, repeat, deletedRepeat],
   };
   const unpublished = await dispatch(
     "createRequestForm",
@@ -74,8 +92,20 @@ it("lists only published and scoped forms, saves an incomplete draft, and reopen
     [],
   );
   const input = {
-    values: { [fixture.expense.id]: 0, [option.id]: "旧" },
-    rows: {},
+    values: {
+      [fixture.expense.id]: 0,
+      [option.id]: "旧",
+      [deleted.id]: "旧備考",
+    },
+    rows: {
+      [repeat.id]: [
+        {
+          id: rowId,
+          values: { [keptChild.id]: "備品", [deletedChild.id]: "旧明細備考" },
+        },
+      ],
+      [deletedRepeat.id]: [{ id: id(), values: {} }],
+    },
   };
   const saved = await dispatch(
     "saveRequestDraft",
@@ -103,7 +133,12 @@ it("lists only published and scoped forms, saves an incomplete draft, and reopen
       definition: {
         ...definition,
         name: "出張（新版）",
-        fields: [reason, fixture.expense, { ...option, options: ["新"] }],
+        fields: [
+          reason,
+          fixture.expense,
+          { ...option, options: ["新"] },
+          { ...repeat, children: [keptChild] },
+        ],
       },
     },
     manager.metadata,
@@ -115,11 +150,30 @@ it("lists only published and scoped forms, saves an incomplete draft, and reopen
     applicant.metadata,
   );
   expect(current.definition?.name).toBe("出張（新版）");
-  expect(current.input.values).toEqual({ [fixture.expense.id]: 0 });
+  expect(current.input).toEqual({
+    values: { [fixture.expense.id]: 0 },
+    rows: { [repeat.id]: [{ id: rowId, values: { [keptChild.id]: "備品" } }] },
+  });
   expect(current.submission).toBeNull();
+  const savedTarget = { id: saved.id, revision: saved.revision };
+  await expect(
+    dispatch(
+      "saveRequestDraft",
+      { target: savedTarget, input },
+      applicant.metadata,
+    ),
+  ).rejects.toThrow("INVALID_REQUEST_VALUES");
+  const migrated = await dispatch(
+    "saveRequestDraft",
+    { target: savedTarget, input: current.input },
+    applicant.metadata,
+  );
+  expect(
+    await dispatch("getRequest", { id: saved.id }, applicant.metadata),
+  ).toMatchObject({ input: current.input });
   await dispatch(
     "deleteRequestDraft",
-    { id: saved.id, revision: saved.revision },
+    { id: migrated.id, revision: migrated.revision },
     applicant.metadata,
   );
   expect(await dispatch("listRequests", undefined, applicant.metadata)).toEqual(
@@ -442,4 +496,132 @@ it("uses an operation-specific denial even for the applicant and blocks submissi
   expect(
     await dispatch("getRequest", { id: saved.id }, applicant.metadata),
   ).toMatchObject({ status: "draft", submission: null });
+});
+
+it("rejects unknown root, repeat, and row field IDs in direct writes", async () => {
+  const { manager, applicant } = await requestFixture();
+  const title = field("text", "件名");
+  const child = field("text", "品目");
+  const repeat = {
+    id: id(),
+    type: "repeat" as const,
+    label: "明細",
+    description: "",
+    required: false,
+    children: [child],
+  };
+  const { form } = await publish(
+    { name: "購入申請", fields: [title, repeat] },
+    { description: "", steps: [] },
+    manager,
+  );
+  const { target } = await dispatch(
+    "prepareRequest",
+    { formId: form.id, applicantId: applicant.userId },
+    applicant.metadata,
+  );
+  const rootId = id();
+  const repeatId = id();
+  const rowId = id();
+  const invalid = {
+    values: { [rootId]: "存在しない項目" },
+    rows: {
+      [repeatId]: [{ id: id(), values: {} }],
+      [repeat.id]: [{ id: id(), values: { [rowId]: "存在しない明細項目" } }],
+    },
+  };
+  for (const rpc of ["saveRequestDraft", "submitRequest"] as const) {
+    const outcome = await Promise.allSettled([
+      dispatch(rpc, { target, input: invalid }, applicant.metadata),
+    ]);
+    expect(outcome[0]).toMatchObject({
+      status: "rejected",
+      reason: expect.objectContaining({
+        message: expect.stringContaining("INVALID_REQUEST_VALUES"),
+      }),
+    });
+    const result = outcome[0];
+    if (result.status !== "rejected")
+      throw new Error("Expected structural validation to fail.");
+    expect(String(result.reason)).toContain(
+      `未定義の入力項目です（${rootId}）`,
+    );
+    expect(String(result.reason)).toContain(
+      `未定義の繰り返し項目です（${repeatId}）`,
+    );
+    expect(String(result.reason)).toContain(
+      `明細 / 1行目 / 未定義の入力項目です（${rowId}）`,
+    );
+  }
+  expect(await dispatch("listRequests", undefined, applicant.metadata)).toEqual(
+    [],
+  );
+});
+
+it("rejects publication when the minimum initial rows cannot fit in request storage", async () => {
+  const { manager } = await requestFixture();
+  const form = await dispatch(
+    "createRequestForm",
+    {
+      name: "大量明細の申請",
+      fields: [
+        {
+          id: id(),
+          type: "repeat",
+          label: "明細",
+          description: "",
+          required: false,
+          initial: 20_000,
+          children: [field("text", "備考")],
+        },
+      ],
+    },
+    manager.metadata,
+  );
+  await expect(
+    dispatch("publishRequestForm", form, manager.metadata),
+  ).rejects.toThrow("保存容量に収まる初期明細数");
+  expect(
+    await dispatch("getRequestForm", { id: form.id }, manager.metadata),
+  ).toMatchObject({ status: "draft", published: null });
+});
+
+it("requires edit rights for submitted inputs and lets submit-only actors use the saved draft", async () => {
+  const { manager, applicant } = await requestFixture();
+  const note = field("text", "備考", { required: true });
+  const { form } = await publish(
+    { name: "保存済みの申請", fields: [note] },
+    { description: "", steps: [] },
+    manager,
+  );
+  const { target } = await dispatch(
+    "prepareRequest",
+    { formId: form.id, applicantId: applicant.userId },
+    applicant.metadata,
+  );
+  const input = { values: { [note.id]: "保存済み" }, rows: {} };
+  const saved = await dispatch(
+    "saveRequestDraft",
+    { target, input },
+    applicant.metadata,
+  );
+  await authorization.permission.deny(applicant.userId, "requests:edit");
+  const draft = { id: saved.id, revision: saved.revision };
+  await expect(
+    dispatch(
+      "submitRequest",
+      {
+        target: draft,
+        input: { values: { [id()]: "未定義" }, rows: {} },
+      },
+      applicant.metadata,
+    ),
+  ).rejects.toThrow("FORBIDDEN");
+  await dispatch("submitRequest", { target: draft }, applicant.metadata);
+  expect(
+    await dispatch("getRequest", { id: saved.id }, applicant.metadata),
+  ).toMatchObject({
+    input,
+    status: "submitted",
+  });
 });

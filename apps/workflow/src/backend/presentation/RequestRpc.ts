@@ -18,6 +18,7 @@ const applicantForm = z.strictObject({
 });
 const draft = z.union([revision, applicantForm.extend({ id: z.uuid() })]);
 const draftInput = z.strictObject({ target: draft, input: requestInputs });
+const submitInput = draftInput.extend({ input: requestInputs.optional() });
 const cancel = revision.extend({ reason: z.string().trim().optional() });
 const upload = z.strictObject({
   target: draft,
@@ -113,10 +114,10 @@ export function saveRequestDraft(
 }
 
 export function submitRequest(
-  input: z.input<typeof draftInput>,
+  input: z.input<typeof submitInput>,
   context: Context,
 ) {
-  const data = parse.parse(draftInput, input);
+  const data = parse.parse(submitInput, input);
   return context.state
     .get("container")
     .resolve("submitRequest")

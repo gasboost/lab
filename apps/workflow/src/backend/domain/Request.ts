@@ -84,18 +84,38 @@ export type RequestState = {
   cancellation: { by: string; at: string; reason?: string } | null;
 };
 
+// Request state contains plain values, arrays, and records. Copy recursively so
+// both commands and readers can keep their own values without sharing state.
+const requestStateSnapshot = {
+  copy<T>(value: T): T {
+    if (Array.isArray(value))
+      return value.map((entry) => requestStateSnapshot.copy(entry)) as T;
+    if (value === null || typeof value !== "object") return value;
+    return Object.fromEntries(
+      Object.entries(value).map(([key, entry]) => [
+        key,
+        requestStateSnapshot.copy(entry),
+      ]),
+    ) as T;
+  },
+};
+
 export class Request {
+  private current: RequestState;
+
   constructor(
     readonly id: string,
     readonly formId: string,
     readonly applicantId: string,
     readonly createdBy: string,
     readonly createdAt: string,
-    private current: RequestState,
-  ) {}
+    state: RequestState,
+  ) {
+    this.current = requestStateSnapshot.copy(state);
+  }
 
   get state(): Readonly<RequestState> {
-    return this.current;
+    return requestStateSnapshot.copy(this.current);
   }
 
   get status() {
@@ -150,8 +170,8 @@ export class Request {
           ),
         ),
       ),
-      input,
-      attachments,
+      input: requestStateSnapshot.copy(input),
+      attachments: requestStateSnapshot.copy(attachments),
     };
   }
 
@@ -210,7 +230,12 @@ export class Request {
     );
     this.current = {
       ...this.current,
-      submission: { submittedBy: actor, submittedAt: at, snapshot, steps },
+      submission: {
+        submittedBy: actor,
+        submittedAt: at,
+        snapshot: requestStateSnapshot.copy(snapshot),
+        steps,
+      },
     };
   }
 

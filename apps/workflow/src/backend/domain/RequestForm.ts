@@ -6,6 +6,7 @@ import type {
 } from "../../shared/requestForm";
 
 import { definitionErrors } from "../../shared/requestFormRules";
+import { initialRequestRowsFit } from "../../shared/requestStorage";
 
 export class RequestFormError extends Error {
   constructor(
@@ -138,6 +139,8 @@ export class RequestForm {
       );
     }
     const errors = definitionErrors(draft);
+    if (!initialRequestRowsFit(draft.fields))
+      errors.push("申請の保存容量に収まる初期明細数を設定してください。");
     if (errors.length)
       throw new RequestFormError(
         "INVALID_REQUEST_FORM_DEFINITION",

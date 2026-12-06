@@ -6,6 +6,7 @@ import {
   prepareInputs,
   type RequestInputs,
 } from "../../shared/requestInputs";
+import { initialRequestRowsFit } from "../../shared/requestStorage";
 import {
   ApprovalFormValues,
   ApprovalRouteEvaluation,
@@ -340,34 +341,34 @@ export class Requests {
     carry: boolean = false,
   ) {
     const context = this.preview.execute(definition, request.applicantId);
-    const files = new Map(
-      request.state.attachments.map((file) => [file.id, file]),
-    );
-    for (const id of new Set(attachmentIds(input))) {
-      if (files.has(id)) continue;
-      const file = this.files.inspect(
-        request.id,
-        id,
-        request.formId,
-        request.applicantId,
-        actor,
-      );
-      if (file) files.set(id, file);
-    }
+    const state = request.state;
+    const files = new Map(state.attachments.map((file) => [file.id, file]));
     const carried = carry
       ? prepareInputs(
           definition.fields,
           input,
-          files,
+          (id) => files.get(id),
           context,
           "carry",
-          request.state.fieldTypes,
+          state.fieldTypes,
         ).input
       : input;
     const prepared = prepareInputs(
       definition.fields,
       carried,
-      files,
+      (id) => {
+        const saved = files.get(id);
+        if (saved) return saved;
+        const file = this.files.inspect(
+          request.id,
+          id,
+          request.formId,
+          request.applicantId,
+          actor,
+        );
+        if (file) files.set(id, file);
+        return file ?? undefined;
+      },
       context,
       submitting ? "submit" : "draft",
     );
@@ -419,27 +420,30 @@ export class ListRequests {
     );
     return this.requests.repository
       .find({ grants: list })
-      .map((request) => ({
-        id: request.id,
-        title: request.state.title,
-        applicantId: request.applicantId,
-        applicantName:
-          request.state.submission?.snapshot.applicant.name ??
-          applicants.get(request.applicantId)?.name ??
-          request.applicantId,
-        canRead: Boolean(
-          this.requests.access.match(
-            read,
+      .map((request) => {
+        const state = request.state;
+        return {
+          id: request.id,
+          title: state.title,
+          applicantId: request.applicantId,
+          applicantName:
+            state.submission?.snapshot.applicant.name ??
+            applicants.get(request.applicantId)?.name ??
             request.applicantId,
-            request.createdBy,
-            applicants.get(request.applicantId),
+          canRead: Boolean(
+            this.requests.access.match(
+              read,
+              request.applicantId,
+              request.createdBy,
+              applicants.get(request.applicantId),
+            ),
           ),
-        ),
-        updatedAt: request.state.updatedAt,
-        status: request.status,
-        approval: request.approval,
-        cancelled: request.state.cancellation !== null,
-      }))
+          updatedAt: state.updatedAt,
+          status: request.status,
+          approval: request.approval,
+          cancelled: state.cancellation !== null,
+        };
+      })
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
 }
@@ -502,6 +506,11 @@ export class PrepareRequest {
       formId,
       applicantId,
     );
+    if (!initialRequestRowsFit(definition.fields))
+      throw new RequestError(
+        "REQUEST_INITIAL_ROWS_TOO_LARGE",
+        "初期明細数が申請の保存容量を超えています。フォーム管理者に確認してください。",
+      );
     const context = this.requests.preview.execute(definition, applicantId);
     const id = this.requests.reservations.allocate(formId, applicantId, actor);
     const canSubmit = Boolean(
@@ -555,12 +564,13 @@ export class GetRequest {
     const context = available
       ? this.requests.preview.execute(definition, request.applicantId)
       : null;
+    const files = new Map(state.attachments.map((file) => [file.id, file]));
     const carried =
       definition && context
         ? prepareInputs(
             definition.fields,
             state.input,
-            new Map(state.attachments.map((file) => [file.id, file])),
+            (id) => files.get(id),
             context,
             "carry",
             fieldTypes,
@@ -638,25 +648,41 @@ export class SaveRequestDraft {
 export class SubmitRequest {
   constructor(private readonly requests: Requests) {}
 
-  execute(target: DraftTarget, input: RequestInputs, actor: string) {
+  execute(
+    target: DraftTarget,
+    input: RequestInputs | undefined,
+    actor: string,
+  ) {
     return this.requests.writes.execute(true, async () => {
       const { request, grant, definition, applicant, approval, insert } =
         await this.requests.draft(actor, target, "submit");
-      const mayEdit =
-        insert ||
-        this.requests.access.match(
+      if (insert && input === undefined)
+        throw new RequestError(
+          "INVALID_REQUEST_VALUES",
+          "提出する入力値を指定してください。",
+        );
+      if (
+        input !== undefined &&
+        !insert &&
+        !this.requests.access.match(
           await this.requests.access.grants(actor, "edit"),
           request.applicantId,
           request.createdBy,
           applicant,
+        )
+      ) {
+        throw new RequestError(
+          "FORBIDDEN",
+          "入力を変更する権限がありません。保存済みの値で提出してください。",
         );
+      }
       const prepared = this.requests.prepare(
         request,
         definition,
-        mayEdit ? input : request.state.input,
+        input ?? request.state.input,
         actor,
         true,
-        !mayEdit,
+        input === undefined,
       );
       const errors = new ApprovalRouteForm(definition).errors(approval);
       if (errors.length)

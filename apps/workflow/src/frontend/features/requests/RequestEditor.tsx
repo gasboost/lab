@@ -28,9 +28,8 @@ import {
   prepareInputs,
   type RequestInputs,
   requestInputs,
-  requestPayloadCellCodePoints,
-  requestPayloadCellCount,
 } from "../../../shared/requestInputs";
+import { requestMaximumRows } from "../../../shared/requestStorage";
 import { initialValues } from "../../../shared/requestValidation";
 import { PreviewInput } from "../request-forms/RequestFormPreview";
 
@@ -47,21 +46,6 @@ function readFile(file: File) {
 }
 
 const rowsPerPage = 20;
-const minimumRowSize =
-  JSON.stringify({ id: "00000000-0000-0000-0000-000000000000", values: {} })
-    .length + 1;
-const maxMaterializedRows = Math.floor(
-  (requestPayloadCellCodePoints * requestPayloadCellCount) / minimumRowSize,
-);
-
-function initialRowCount(fields: FormField[]) {
-  return fields.reduce(
-    (count, field) =>
-      count + (field.type === "repeat" ? Number(field.initial ?? 0) : 0),
-    0,
-  );
-}
-
 function defaults(fields: FormField[], context: Context): RequestInputs {
   const scalar = (fields: FormField[]) =>
     Object.fromEntries(
@@ -70,7 +54,6 @@ function defaults(fields: FormField[], context: Context): RequestInputs {
           !Array.isArray(entry[1]),
       ),
     );
-  const withinBudget = initialRowCount(fields) <= maxMaterializedRows;
   return {
     values: scalar(fields),
     rows: Object.fromEntries(
@@ -79,13 +62,10 @@ function defaults(fields: FormField[], context: Context): RequestInputs {
           ? [
               [
                 field.id,
-                Array.from(
-                  { length: withinBudget ? Number(field.initial ?? 0) : 0 },
-                  () => ({
-                    id: crypto.randomUUID(),
-                    values: scalar(field.children),
-                  }),
-                ),
+                Array.from({ length: Number(field.initial ?? 0) }, () => ({
+                  id: crypto.randomUUID(),
+                  values: scalar(field.children),
+                })),
               ],
             ]
           : [],
@@ -136,7 +116,7 @@ export function RequestEditor({
   const analysis = prepareInputs(
     definition.fields,
     { values, rows },
-    files,
+    (id) => files.get(id),
     context,
     "submit",
   );
@@ -149,7 +129,7 @@ export function RequestEditor({
       submit: boolean;
     }) =>
       submit
-        ? client.submitRequest({ target, input })
+        ? client.submitRequest({ target, input: canEdit ? input : undefined })
         : client.saveRequestDraft({ target, input }),
     onSuccess: (result, { submit }) =>
       onSaved(
@@ -290,11 +270,6 @@ export function RequestEditor({
         <p className="whitespace-pre-line">{definition.description}</p>
       )}
       <p>申請者 {applicantName}</p>
-      {!initial && initialRowCount(definition.fields) > maxMaterializedRows && (
-        <Alert role="status">
-          設定された初期明細数は申請の保存容量を超えています。必要な明細を追加してください。
-        </Alert>
-      )}
       <form
         noValidate
         className="space-y-5"
@@ -415,7 +390,7 @@ export function RequestEditor({
                 <Button
                   type="button"
                   variant="outline"
-                  disabled={totalRows >= maxMaterializedRows}
+                  disabled={totalRows >= requestMaximumRows}
                   onClick={() => {
                     setRows([
                       ...entries,

@@ -1,4 +1,4 @@
-import { requestPayloadCellCodePoints } from "../../shared/requestInputs";
+import { requestPayloadCellCodePoints } from "../../shared/requestStorage";
 import type {
   RequestGrant,
   RequestRepository,
