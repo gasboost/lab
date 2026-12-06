@@ -4,6 +4,7 @@ export const routes = {
   offices: "/offices",
   positions: "/positions",
   organizations: "/organizations",
+  requests: "/requests",
   requestForms: "/request-forms",
   employees: "/employees",
   auth: {

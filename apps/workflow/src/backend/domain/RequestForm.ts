@@ -6,6 +6,7 @@ import type {
 } from "../../shared/requestForm";
 
 import { definitionErrors } from "../../shared/requestFormRules";
+import { initialRequestRowsFit } from "../../shared/requestStorage";
 
 export class RequestFormError extends Error {
   constructor(
@@ -19,9 +20,24 @@ export class RequestFormError extends Error {
 class DefinitionSnapshot {
   private readonly definition: RequestFormDefinition;
 
-  constructor({ name, fields }: RequestFormDefinition) {
+  constructor({ fields, ...definition }: RequestFormDefinition) {
     this.definition = {
-      name,
+      ...definition,
+      audience: definition.audience && {
+        ...definition.audience,
+        conditions: definition.audience.conditions.map((condition) => ({
+          ...condition,
+        })),
+      },
+      proxy: definition.proxy && {
+        ...definition.proxy,
+        audience: definition.proxy.audience && {
+          ...definition.proxy.audience,
+          conditions: definition.proxy.audience.conditions.map((condition) => ({
+            ...condition,
+          })),
+        },
+      },
       fields: fields.map((field) => this.copyField(field)),
     };
   }
@@ -123,6 +139,8 @@ export class RequestForm {
       );
     }
     const errors = definitionErrors(draft);
+    if (!initialRequestRowsFit(draft.fields))
+      errors.push("申請の保存容量に収まる初期明細数を設定してください。");
     if (errors.length)
       throw new RequestFormError(
         "INVALID_REQUEST_FORM_DEFINITION",

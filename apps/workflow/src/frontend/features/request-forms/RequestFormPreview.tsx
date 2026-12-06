@@ -6,130 +6,28 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import type { AppType } from "../../../backend/main";
-import {
-  type FormField,
-  type RequestFormDefinition,
-  referenceTypes,
+import type {
+  FormField,
+  RequestFormDefinition,
 } from "../../../shared/requestForm";
-import {
-  compareValue,
-  scalarError,
-  valueCategory,
-} from "../../../shared/requestFormRules";
+import { valueCategory } from "../../../shared/requestFormRules";
 import {
   evaluated,
-  type FileMetadata,
   previewSchema,
   type RepeatRows,
   rowCount,
   type Values,
 } from "../../../shared/requestFormValues";
+import {
+  initialValues,
+  optionsFor,
+  required,
+  validateField,
+} from "../../../shared/requestValidation";
 import { controlClass } from "./FieldEditor";
 
 type PreviewContext = AppType["previewRequestForm"]["result"];
 type RepeatField = Extract<FormField, { type: "repeat" }>;
-
-function optionsFor(field: FormField, context: PreviewContext) {
-  if (field.type === "select") {
-    return field.options?.map((option) => ({ id: option, name: option }));
-  }
-  if (referenceTypes.some((type) => type === field.type)) {
-    return context.options[field.id] ?? [];
-  }
-}
-
-function initialValues(fields: FormField[], context: PreviewContext): Values {
-  return Object.fromEntries(
-    fields.flatMap((field) => {
-      const initial = field.initial;
-      const choices = optionsFor(field, context);
-      return field.type === "repeat" ||
-        initial === undefined ||
-        (choices && !choices.some(({ id }) => id === initial))
-        ? []
-        : [[field.id, initial]];
-    }),
-  );
-}
-
-function acceptedFormat(file: FileMetadata, format: string) {
-  const normalized = format.toLowerCase();
-  if (normalized.startsWith("."))
-    return file.name.toLowerCase().endsWith(normalized);
-  if (normalized.endsWith("/*"))
-    return file.type.toLowerCase().startsWith(normalized.slice(0, -1));
-  return file.type.toLowerCase() === normalized;
-}
-
-function required(field: FormField, values: Values) {
-  const rule = field.requiredWhen;
-  return (
-    field.required || Boolean(rule && values[rule.fieldId] === rule.equals)
-  );
-}
-
-function validate(
-  field: FormField,
-  values: Values,
-  context: PreviewContext,
-  count?: number,
-) {
-  const value = values[field.id];
-  const needed = required(field, values);
-  if (field.type === "repeat" || field.type === "file") {
-    const files = Array.isArray(value) ? value : [];
-    const length = count ?? files.length;
-    if (length < Math.max(needed ? 1 : 0, field.minCount ?? 0))
-      return "件数が最小件数に達していません。";
-    if (length > (field.maxCount ?? Infinity))
-      return "最大件数を超えています。";
-    if (
-      files.some(
-        (file) =>
-          field.formats?.length &&
-          !field.formats.some((format) => acceptedFormat(file, format)),
-      )
-    )
-      return "許可されていないファイル形式です。";
-    if (
-      field.maxBytes !== undefined &&
-      files.some(({ size }) => size > (field.maxBytes ?? Infinity))
-    )
-      return "添付ファイルのサイズ上限を超えています。";
-    return;
-  }
-  if (value === undefined || value === "")
-    return needed ? "必須項目です。" : undefined;
-  if (
-    Array.isArray(value) ||
-    (typeof value === "number" && !Number.isFinite(value))
-  )
-    return "数値が範囲外です。";
-  const typeError = scalarError(field, value);
-  if (typeError) return typeError;
-  const options = optionsFor(field, context);
-  if (options && !options.some(({ id }) => id === value))
-    return "選択できる値を指定してください。";
-  if (
-    typeof value === "string" &&
-    (field.minDays !== undefined || field.maxDays !== undefined)
-  ) {
-    const day =
-      (Date.parse(value.slice(0, 10)) - Date.parse(context.today)) / 86_400_000;
-    if (day < (field.minDays ?? -Infinity) || day > (field.maxDays ?? Infinity))
-      return "当日を基準とした許容期間外です。";
-  }
-  if (field.compare) {
-    const other = values[field.compare.fieldId];
-    if (
-      other !== undefined &&
-      other !== "" &&
-      !Array.isArray(other) &&
-      !compareValue(value, field.compare.operator, other)
-    )
-      return "項目間の比較条件を満たしていません。";
-  }
-}
 
 export function RequestFormPreview({
   definition,
@@ -171,18 +69,18 @@ export function RequestFormPreview({
   const resolved = evaluated(definition.fields, values, rows);
   const invalid = definition.fields.some((field) => {
     if (field.type !== "repeat")
-      return Boolean(validate(field, resolved, context));
+      return Boolean(validateField(field, resolved, context));
     const detail = rows[field.id];
     if (!detail) return false;
     const edited = Object.values(detail.edited);
     const count = rowCount(detail);
     if (count > edited.length) edited.push(detail.initialValues);
     return (
-      Boolean(validate(field, resolved, context, count)) ||
+      Boolean(validateField(field, resolved, context, count)) ||
       edited.some((values) => {
         const rowValues = evaluated(field.children, values);
         return field.children.some((child) =>
-          validate(child, rowValues, context),
+          validateField(child, rowValues, context),
         );
       })
     );
@@ -201,6 +99,9 @@ export function RequestFormPreview({
         <CardTitle>
           <h3>{definition.name}</h3>
         </CardTitle>
+        {definition.description && (
+          <p className="whitespace-pre-line">{definition.description}</p>
+        )}
       </CardHeader>
       <CardContent>
         <form
@@ -298,7 +199,7 @@ function RepeatPreview({
     },
   );
 
-  const error = validated && validate(field, rootValues, context, count);
+  const error = validated && validateField(field, rootValues, context, count);
   return (
     <fieldset className="space-y-3 rounded-lg border p-4">
       <legend className="px-1 font-medium">
@@ -403,13 +304,15 @@ function RepeatPreview({
   );
 }
 
-function PreviewInput({
+export function PreviewInput({
   id,
   field,
   values,
   context,
   validated,
   onChange,
+  renderFiles,
+  onBlur,
 }: {
   id: string;
   field: FormField;
@@ -417,10 +320,12 @@ function PreviewInput({
   context: PreviewContext;
   validated: boolean;
   onChange: (value: Values[string] | undefined) => void;
+  renderFiles?: (id: string) => React.ReactNode;
+  onBlur?: () => void;
 }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const value = values[field.id];
-  const error = validated && validate(field, values, context);
+  const error = validated && validateField(field, values, context);
   const needed = required(field, values);
   const label = field.label;
   const options = optionsFor(field, context);
@@ -434,6 +339,7 @@ function PreviewInput({
   const category = valueCategory(field.type);
   const control = {
     id: `preview-${id}`,
+    onBlur,
     "aria-required": needed,
     "aria-invalid": Boolean(error),
     "aria-describedby":
@@ -464,7 +370,9 @@ function PreviewInput({
       </output>
     );
   } else if (field.type === "file") {
-    input = (
+    input = renderFiles ? (
+      renderFiles(control.id)
+    ) : (
       <Input
         {...control}
         ref={fileInput}
@@ -538,7 +446,9 @@ function PreviewInput({
           const raw = event.target.value;
           onChange(
             raw === ""
-              ? undefined
+              ? category === "text"
+                ? raw
+                : undefined
               : type === "number"
                 ? event.target.valueAsNumber
                 : raw,
@@ -570,21 +480,24 @@ function PreviewInput({
           {initialWarning}
         </p>
       )}
-      {field.type === "file" && Array.isArray(value) && value.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span>選択中 {value.map(({ name }) => name).join("、")}</span>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              if (fileInput.current) fileInput.current.value = "";
-              onChange(undefined);
-            }}
-          >
-            添付をクリア
-          </Button>
-        </div>
-      )}
+      {field.type === "file" &&
+        !renderFiles &&
+        Array.isArray(value) &&
+        value.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span>選択中 {value.map(({ name }) => name).join("、")}</span>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                if (fileInput.current) fileInput.current.value = "";
+                onChange(undefined);
+              }}
+            >
+              添付をクリア
+            </Button>
+          </div>
+        )}
       {error && (
         <p
           id={`preview-error-${id}`}

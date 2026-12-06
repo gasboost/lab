@@ -607,7 +607,18 @@ describe("Organization management RPCs", () => {
     const { user } = await signInExisting(employee.email);
     const managerUserId = organizations.find({ id })[0]?.managerUserId;
     expect(user.id).toBe(account?.userId);
-    expect(user.data).toEqual({ isEmployee: true, permissions: [] });
+    expect(user.data).toEqual({
+      isEmployee: true,
+      permissions: [
+        "requests:list",
+        "requests:read",
+        "requests:create",
+        "requests:edit",
+        "requests:delete",
+        "requests:submit",
+        "requests:cancel",
+      ],
+    });
     expect(user.id).toBe(managerUserId);
     expect(employees.find({ userId: managerUserId })[0]).toMatchObject({
       organizationId: id,

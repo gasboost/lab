@@ -6,6 +6,7 @@ import { organizationTable } from "../backend/infrastructure/organizationTable.t
 import { positionTable } from "../backend/infrastructure/positionTable.ts";
 
 import { requestFormTable } from "../backend/infrastructure/requestFormTable.ts";
+import { requestTable } from "../backend/infrastructure/requestTable.ts";
 
 export const authTables = createAuthTables();
 export const authorizationTables = createAuthorizationTables();
@@ -21,4 +22,5 @@ export const tables = [
   employeeTable,
   requestFormTable,
   approvalRouteTable,
+  requestTable,
 ] as const;

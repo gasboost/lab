@@ -28,7 +28,8 @@ import {
   type RequestFormDefinition,
   requestFormDefinition,
 } from "../../../shared/requestForm";
-import { FieldEditor } from "./FieldEditor";
+import { controlClass, FieldEditor } from "./FieldEditor";
+import { FormAudienceFields } from "./FormAudienceFields";
 import { RequestFormPreview } from "./RequestFormPreview";
 
 type FormDetail = AppType["getRequestForm"]["result"];
@@ -466,6 +467,14 @@ function FormEditor({
     defaultValues: form?.draft ?? emptyDraft,
   });
   const fields = useWatch({ control: editor.control, name: "fields" }) ?? [];
+  const audience = useWatch({ control: editor.control, name: "audience" });
+  const proxy = useWatch({ control: editor.control, name: "proxy" });
+  const { user } = useAuth();
+  const audienceOptions = useQuery({
+    queryKey: ["request-form-audience-options", user?.id],
+    queryFn: () => client.listRequestFormAudienceOptions(),
+    enabled: canSave,
+  });
   const preview = useMutation({
     mutationFn: async ({
       definition,
@@ -511,6 +520,55 @@ function FormEditor({
                 フォーム名
                 <Input id="request-form-name" {...editor.register("name")} />
               </label>
+              <label className="grid gap-1 text-sm font-medium">
+                説明
+                <textarea
+                  rows={3}
+                  className={controlClass}
+                  {...editor.register("description", {
+                    setValueAs: (value) => (value === "" ? undefined : value),
+                  })}
+                />
+              </label>
+              <FormAudienceFields
+                label="公開範囲"
+                value={audience}
+                options={audienceOptions.data}
+                onChange={(value) =>
+                  editor.setValue("audience", value, { shouldDirty: true })
+                }
+              />
+              <label className="flex items-center gap-2 text-sm font-medium">
+                <input
+                  type="checkbox"
+                  checked={proxy?.enabled ?? false}
+                  onChange={(event) =>
+                    editor.setValue(
+                      "proxy",
+                      { ...proxy, enabled: event.target.checked },
+                      { shouldDirty: true },
+                    )
+                  }
+                />
+                代理申請を許可する
+              </label>
+              {proxy?.enabled && (
+                <FormAudienceFields
+                  label="代理申請の対象範囲"
+                  value={proxy.audience}
+                  options={audienceOptions.data}
+                  onChange={(value) =>
+                    editor.setValue(
+                      "proxy",
+                      { enabled: true, audience: value },
+                      { shouldDirty: true },
+                    )
+                  }
+                />
+              )}
+              {audienceOptions.isError && (
+                <p role="status">公開範囲の候補を取得できませんでした。</p>
+              )}
               <FieldEditor
                 fields={fields}
                 positions={positions}

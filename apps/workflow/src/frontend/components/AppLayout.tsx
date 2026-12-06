@@ -19,6 +19,7 @@ import {
   policy,
   positionManagement,
   requestFormPermissions,
+  requestPermissions,
 } from "../../shared/policy";
 import { routes } from "../../shared/routes";
 import { useAuth } from "../contexts/AuthContext";
@@ -70,6 +71,14 @@ export function AppLayout() {
             <House className="size-4" aria-hidden="true" />
             ホーム
           </NavLink>
+          {user?.data.isEmployee &&
+            (policy.can(user.data.permissions, requestPermissions.list) ||
+              policy.can(user.data.permissions, requestPermissions.create)) && (
+              <NavLink to={routes.requests} className={navItem}>
+                <ClipboardList className="size-4" aria-hidden="true" />
+                申請
+              </NavLink>
+            )}
           {user && policy.can(user.data.permissions, officeManagement) && (
             <NavLink to={routes.offices} className={navItem}>
               <Building2 className="size-4" aria-hidden="true" />

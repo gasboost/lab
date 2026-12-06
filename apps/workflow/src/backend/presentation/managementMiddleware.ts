@@ -2,6 +2,7 @@ import { AppsScriptError, type AppsScriptMiddleware } from "@gasboost/app";
 import type { AuthState } from "@gasboost/auth-app";
 import { StaffingError } from "../application/Staffing";
 import { ApprovalRouteError } from "../domain/ApprovalRoute";
+import { RequestError } from "../domain/Request";
 import { RequestFormError } from "../domain/RequestForm";
 import type { DiState } from "./diMiddleware";
 
@@ -17,7 +18,8 @@ export const managementErrors: AppsScriptMiddleware<
     if (
       error instanceof StaffingError ||
       error instanceof RequestFormError ||
-      error instanceof ApprovalRouteError
+      error instanceof ApprovalRouteError ||
+      error instanceof RequestError
     ) {
       throw new AppsScriptError({ code: error.code, message: error.message });
     }

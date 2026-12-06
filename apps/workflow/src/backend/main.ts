@@ -18,6 +18,7 @@ import {
   type policy,
   positionManagement,
   requestFormPermissions,
+  requestPermissions,
 } from "../shared/policy";
 import { authorizationTables } from "../shared/tables";
 import { approvalRouteTable } from "./infrastructure/approvalRouteTable";
@@ -26,6 +27,7 @@ import { officeTable } from "./infrastructure/officeTable";
 import { organizationTable } from "./infrastructure/organizationTable";
 import { positionTable } from "./infrastructure/positionTable";
 import { requestFormTable } from "./infrastructure/requestFormTable";
+import { requestTable } from "./infrastructure/requestTable";
 import { auth, createAuthorizationServices } from "./lib/auth";
 import { bootstrap } from "./lib/bootstrap";
 import { createDB, type DB } from "./lib/db";
@@ -67,12 +69,14 @@ import {
   duplicateRequestForm,
   editRequestForm,
   getRequestForm,
+  listRequestFormAudienceOptions,
   listRequestForms,
   previewRequestForm,
   publishRequestForm,
   republishRequestForm,
   retireRequestForm,
 } from "./presentation/RequestFormRpc";
+import * as requestRpc from "./presentation/RequestRpc";
 import {
   authorizeManagerDeparture,
   changeOrganizationManager,
@@ -138,6 +142,31 @@ const preloadRouteDetail = preloadManagement(
   positionTable.name,
 );
 
+const preloadRequestList = preloadManagement(
+  requestTable.name,
+  organizationTable.name,
+);
+const preloadRequestForms = preloadManagement(
+  approvalRouteTable.name,
+  requestFormTable.name,
+  organizationTable.name,
+);
+const preloadRequestMasters = preloadManagement(
+  approvalRouteTable.name,
+  requestFormTable.name,
+  organizationTable.name,
+  officeTable.name,
+  positionTable.name,
+);
+const preloadRequestDetail = preloadManagement(
+  requestTable.name,
+  approvalRouteTable.name,
+  requestFormTable.name,
+  organizationTable.name,
+  officeTable.name,
+  positionTable.name,
+);
+
 const managementAuthorization =
   (
     requirement: Parameters<typeof policy.can>[1],
@@ -148,6 +177,35 @@ const managementAuthorization =
       .resolve("authorizationServices");
     return authorization(services.authorization, requirement)(context, next);
   };
+
+const requestAuthorization =
+  (
+    requirement: Parameters<typeof policy.can>[1],
+  ): AppsScriptMiddleware<ManagementState> =>
+  (context, next) => {
+    const services = context.state
+      .get("container")
+      .resolve("authorizationServices");
+    return authorization(services.requestAuthorization, requirement)(
+      context,
+      next,
+    );
+  };
+
+const requestFormAudienceAuthorization: AppsScriptMiddleware<
+  ManagementState
+> = async (context, next) => {
+  const { authorization: service } = context.state
+    .get("container")
+    .resolve("authorizationServices");
+  const requirement = (await service.can(
+    context.state.get("session").userId,
+    requestFormPermissions.edit,
+  ))
+    ? requestFormPermissions.edit
+    : requestFormPermissions.create;
+  return authorization(service, requirement)(context, next);
+};
 
 const organizationAuthorization = managementAuthorization(
   organizationManagement,
@@ -172,6 +230,50 @@ const app = new AppsScript()
   .use(authentication(auth))
   .use(diMiddleware)
   .use(managementErrors)
+  .call("listRequests", requestRpc.listRequests, [
+    preloadRequestList,
+    requestAuthorization(requestPermissions.list),
+  ])
+  .call("listAvailableRequestForms", requestRpc.listAvailableRequestForms, [
+    preloadRequestForms,
+    requestAuthorization(requestPermissions.create),
+  ])
+  .call("prepareRequest", requestRpc.prepareRequest, [
+    preloadRequestMasters,
+    requestAuthorization(requestPermissions.create),
+  ])
+  .call("getRequest", requestRpc.getRequest, [
+    preloadRequestDetail,
+    requestAuthorization(requestPermissions.read),
+  ])
+  .call("saveRequestDraft", requestRpc.saveRequestDraft, [
+    preloadFormWrite,
+    requestRpc.authorizeDraftTarget,
+  ])
+  .call("submitRequest", requestRpc.submitRequest, [
+    preloadFormWrite,
+    requestAuthorization(requestPermissions.submit),
+  ])
+  .call("deleteRequestDraft", requestRpc.deleteRequestDraft, [
+    preloadFormWrite,
+    requestAuthorization(requestPermissions.delete),
+  ])
+  .call("cancelRequest", requestRpc.cancelRequest, [
+    preloadFormWrite,
+    requestAuthorization(requestPermissions.cancel),
+  ])
+  .call("uploadRequestFile", requestRpc.uploadRequestFile, [
+    preloadFormWrite,
+    requestRpc.authorizeDraftTarget,
+  ])
+  .call("discardRequestFile", requestRpc.discardRequestFile, [
+    preloadFormWrite,
+    requestRpc.authorizeDraftTarget,
+  ])
+  .call("downloadRequestFile", requestRpc.downloadRequestFile, [
+    preloadRequestList,
+    requestAuthorization(requestPermissions.read),
+  ])
   .call("listApprovalRoutes", listApprovalRoutes, [
     preloadRouteList,
     managementAuthorization(approvalRoutePermissions.list),
@@ -225,6 +327,11 @@ const app = new AppsScript()
   .call("simulateApprovalRoute", simulateApprovalRoute, [
     preloadRouteDetail,
     managementAuthorization(approvalRoutePermissions.simulate),
+    requireManagementAccess,
+  ])
+  .call("listRequestFormAudienceOptions", listRequestFormAudienceOptions, [
+    preloadStaffing,
+    requestFormAudienceAuthorization,
     requireManagementAccess,
   ])
   .call("listRequestForms", listRequestForms, [

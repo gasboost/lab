@@ -26,6 +26,7 @@ import { OfficesPage } from "../features/offices/OfficesPage";
 import { OrganizationsPage } from "../features/organizations/OrganizationsPage";
 import { PositionsPage } from "../features/positions/PositionsPage";
 import { RequestFormsPage } from "../features/request-forms/RequestFormsPage";
+import { RequestsPage } from "../features/requests/RequestsPage";
 import { AccessLayout, AppLayout } from "./AppLayout";
 import { AppsScriptSignInPage } from "./AppsScriptSignInPage";
 import { BootstrapPage } from "./BootstrapPage";
@@ -58,6 +59,7 @@ export function AuthApp({ sessionEffects }: { sessionEffects?: ReactNode }) {
           <Route element={<AuthGuard />}>
             <Route element={<AppLayout />}>
               <Route path={routes.home} element={<Account />} />
+              <Route path={routes.requests} element={<RequestsPage />} />
               <Route
                 element={
                   <PermissionGuard requirement={organizationManagement} />
