@@ -33,6 +33,7 @@ import { routes } from "../../src/shared/routes";
 const { api, auth } = vi.hoisted(() => ({
   api: {
     listRequestForms: vi.fn(),
+    listRequestFormAudienceOptions: vi.fn(),
     getRequestForm: vi.fn(),
     createRequestForm: vi.fn(),
     editRequestForm: vi.fn(),
@@ -83,6 +84,12 @@ beforeEach(() => {
     queries: { ...queryClient.getDefaultOptions().queries, retry: false },
   });
   api.listRequestForms.mockResolvedValue({ forms: [], positions: [] });
+  api.listRequestFormAudienceOptions.mockResolvedValue({
+    employee: [],
+    organization: [],
+    office: [],
+    position: [],
+  });
   api.previewRequestForm.mockImplementation(
     async (definition: RequestFormDefinition) => {
       expect(definitionErrors(definition)).toEqual([]);

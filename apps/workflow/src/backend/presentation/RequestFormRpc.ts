@@ -124,3 +124,13 @@ export function previewRequestForm(
     .resolve("previewRequestForm")
     .execute(definition, context.state.get("session").userId);
 }
+
+export function listRequestFormAudienceOptions(
+  _input: undefined,
+  context: Context,
+) {
+  return context.state
+    .get("container")
+    .resolve("listRequestFormAudienceOptions")
+    .execute();
+}

@@ -9,6 +9,7 @@ import {
   EditApprovalRoute,
   GetApprovalRoute,
   ListApprovalRoutes,
+  ListRequestFormAudienceOptions,
   PreviewApprovalRoute,
   PublishApprovalRoute,
   RepublishApprovalRoute,
@@ -62,11 +63,29 @@ import {
   RetireRequestForm,
 } from "../application/requestForms";
 import {
+  CancelRequest,
+  DeleteRequestDraft,
+  DiscardRequestFile,
+  DownloadRequestFile,
+  GetRequest,
+  ListAvailableRequestForms,
+  ListRequests,
+  PrepareRequest,
+  RequestAccess,
+  Requests,
+  SaveRequestDraft,
+  SubmitRequest,
+  UploadRequestFile,
+} from "../application/requests";
+import {
   Staffing,
   StaffingError,
   type Transaction,
 } from "../application/Staffing";
 import { AppsScriptEmployeeAccounts } from "../infrastructure/AppsScriptEmployeeAccounts";
+import { AppsScriptRequestFiles } from "../infrastructure/AppsScriptRequestFiles";
+import { AppsScriptRequestAccessConfig } from "../infrastructure/RequestAccessConfig";
+import { AppsScriptRequestReservation } from "../infrastructure/RequestReservation";
 import { SheetApprovalRouteRepository } from "../infrastructure/SheetApprovalRouteRepository";
 import { SheetEmployeeRepository } from "../infrastructure/SheetEmployeeRepository";
 import { SheetOfficeRepository } from "../infrastructure/SheetOfficeRepository";
@@ -74,14 +93,32 @@ import { SheetOrganizationRepository } from "../infrastructure/SheetOrganization
 import { SheetPositionRepository } from "../infrastructure/SheetPositionRepository";
 import { SheetRequestFormRepository } from "../infrastructure/SheetRequestFormRepository";
 import { SheetRequestFormWrites } from "../infrastructure/SheetRequestFormWrites";
+import {
+  SheetRequestRepository,
+  SheetRequestWrites,
+} from "../infrastructure/SheetRequestRepository";
 import { auth, authorizationServices, repository } from "./auth";
 import { type DB, db } from "./db";
 
 type Dependencies = {
+  requests: Requests;
+  listRequests: ListRequests;
+  listAvailableRequestForms: ListAvailableRequestForms;
+  prepareRequest: PrepareRequest;
+  getRequest: GetRequest;
+  saveRequestDraft: SaveRequestDraft;
+  submitRequest: SubmitRequest;
+  deleteRequestDraft: DeleteRequestDraft;
+  cancelRequest: CancelRequest;
+  uploadRequestFile: UploadRequestFile;
+  discardRequestFile: DiscardRequestFile;
+  downloadRequestFile: DownloadRequestFile;
+
   approvalRouteRepository: ApprovalRouteRepository;
   approvalRoutes: ApprovalRoutes;
   approvalRoutePublication: ApprovalRoutePublication;
   listApprovalRoutes: ListApprovalRoutes;
+  listRequestFormAudienceOptions: ListRequestFormAudienceOptions;
   getApprovalRoute: GetApprovalRoute;
   createApprovalRoute: CreateApprovalRoute;
   editApprovalRoute: EditApprovalRoute;
@@ -141,6 +178,64 @@ export const container = createContainer<Dependencies>({
 });
 
 container.register({
+  requests: asFunction(
+    ({
+      db,
+      approvalRoutes,
+      previewRequestForm,
+      organizationRepository,
+      authorizationServices,
+    }: Dependencies) =>
+      new Requests(
+        new SheetRequestRepository(db),
+        approvalRoutes,
+        previewRequestForm,
+        new RequestAccess(
+          authorizationServices,
+          new AppsScriptRequestAccessConfig(),
+          organizationRepository,
+        ),
+        new SheetRequestWrites(db),
+        new AppsScriptRequestFiles(),
+        new AppsScriptRequestReservation(),
+        () => Utilities.getUuid(),
+        () => new Date().toISOString(),
+      ),
+  ).scoped(),
+  listRequests: asFunction(
+    ({ requests }: Dependencies) => new ListRequests(requests),
+  ).scoped(),
+  listAvailableRequestForms: asFunction(
+    ({ requests }: Dependencies) => new ListAvailableRequestForms(requests),
+  ).scoped(),
+  prepareRequest: asFunction(
+    ({ requests }: Dependencies) => new PrepareRequest(requests),
+  ).scoped(),
+  getRequest: asFunction(
+    ({ requests }: Dependencies) => new GetRequest(requests),
+  ).scoped(),
+  saveRequestDraft: asFunction(
+    ({ requests }: Dependencies) => new SaveRequestDraft(requests),
+  ).scoped(),
+  submitRequest: asFunction(
+    ({ requests }: Dependencies) => new SubmitRequest(requests),
+  ).scoped(),
+  deleteRequestDraft: asFunction(
+    ({ requests }: Dependencies) => new DeleteRequestDraft(requests),
+  ).scoped(),
+  cancelRequest: asFunction(
+    ({ requests }: Dependencies) => new CancelRequest(requests),
+  ).scoped(),
+  uploadRequestFile: asFunction(
+    ({ requests }: Dependencies) => new UploadRequestFile(requests),
+  ).scoped(),
+  discardRequestFile: asFunction(
+    ({ requests }: Dependencies) => new DiscardRequestFile(requests),
+  ).scoped(),
+  downloadRequestFile: asFunction(
+    ({ requests }: Dependencies) => new DownloadRequestFile(requests),
+  ).scoped(),
+
   approvalRouteRepository: asFunction(
     ({ db }: Dependencies) => new SheetApprovalRouteRepository(db),
   ).scoped(),
@@ -165,6 +260,10 @@ container.register({
   approvalRoutePublication: asFunction(
     ({ approvalRoutes }: Dependencies) =>
       new ApprovalRoutePublication(approvalRoutes),
+  ).scoped(),
+  listRequestFormAudienceOptions: asFunction(
+    ({ approvalRoutes }: Dependencies) =>
+      new ListRequestFormAudienceOptions(approvalRoutes),
   ).scoped(),
   listApprovalRoutes: asFunction(
     ({ approvalRoutes }: Dependencies) =>

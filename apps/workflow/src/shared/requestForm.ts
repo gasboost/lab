@@ -108,8 +108,23 @@ export const formField = z.union([
 ]);
 export type ChildField = z.infer<typeof childField>;
 export type FormField = z.infer<typeof formField>;
+export const audienceCondition = z.strictObject({
+  kind: z.enum(referenceTypes),
+  id: z.uuid(),
+});
+export const audience = z.strictObject({
+  join: z.enum(["and", "or"]),
+  conditions: z.array(audienceCondition),
+});
+export type Audience = z.infer<typeof audience>;
+
 export const requestFormDefinition = z.strictObject({
   name: formName,
+  description: z.string().optional(),
+  audience: audience.optional(),
+  proxy: z
+    .strictObject({ enabled: z.boolean(), audience: audience.optional() })
+    .optional(),
   fields: z.array(formField),
 });
 export type RequestFormDefinition = z.infer<typeof requestFormDefinition>;

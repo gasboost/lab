@@ -19,9 +19,24 @@ export class RequestFormError extends Error {
 class DefinitionSnapshot {
   private readonly definition: RequestFormDefinition;
 
-  constructor({ name, fields }: RequestFormDefinition) {
+  constructor({ fields, ...definition }: RequestFormDefinition) {
     this.definition = {
-      name,
+      ...definition,
+      audience: definition.audience && {
+        ...definition.audience,
+        conditions: definition.audience.conditions.map((condition) => ({
+          ...condition,
+        })),
+      },
+      proxy: definition.proxy && {
+        ...definition.proxy,
+        audience: definition.proxy.audience && {
+          ...definition.proxy.audience,
+          conditions: definition.proxy.audience.conditions.map((condition) => ({
+            ...condition,
+          })),
+        },
+      },
       fields: fields.map((field) => this.copyField(field)),
     };
   }

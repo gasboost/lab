@@ -29,6 +29,25 @@ export const approvalRoutePermissions = {
   preview: { approvalRoutes: ["preview"] },
   simulate: { approvalRoutes: ["simulate"] },
 } as const;
+export const requestPermissions = {
+  list: { requests: ["list"] },
+  read: { requests: ["read"] },
+  create: { requests: ["create"] },
+  edit: { requests: ["edit"] },
+  delete: { requests: ["delete"] },
+  submit: { requests: ["submit"] },
+  proxy: { requests: ["proxy"] },
+  cancel: { requests: ["cancel"] },
+} as const;
+export type RequestOperation = keyof typeof requestPermissions;
+export const employeeRole = "社員";
+const employeeRequests = {
+  requests: ["list", "read", "create", "edit", "delete", "submit", "cancel"],
+} as const;
+const allRequests = {
+  requests: [...employeeRequests.requests, "proxy"],
+} as const;
+
 const masterManagement = {
   ...officeManagement,
   ...positionManagement,
@@ -53,6 +72,10 @@ const masterManagement = {
 
 export const bootstrapAdministratorRole = "管理者";
 
-export const policy = new AuthorizationPolicy(masterManagement)
-  .linkRole(bootstrapAdministratorRole, masterManagement)
-  .linkRole("総務担当者", masterManagement);
+export const policy = new AuthorizationPolicy({
+  ...masterManagement,
+  ...allRequests,
+})
+  .linkRole(bootstrapAdministratorRole, { ...masterManagement, ...allRequests })
+  .linkRole("総務担当者", { ...masterManagement, ...allRequests })
+  .linkRole(employeeRole, employeeRequests);

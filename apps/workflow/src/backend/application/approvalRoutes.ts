@@ -39,7 +39,7 @@ export class ApprovalRoutes {
   constructor(
     readonly repository: ApprovalRouteRepository,
     readonly forms: RequestForms,
-    private readonly employees: EmployeeRepository,
+    readonly employees: EmployeeRepository,
     private readonly organizations: OrganizationRepository,
     private readonly offices: OfficeRepository,
     private readonly positions: PositionRepository,
@@ -95,7 +95,7 @@ export class ApprovalRoutes {
   }
 }
 
-class RouteDirectoryOptions {
+export class RouteDirectoryOptions {
   constructor(private readonly directory: ApprovalDirectory) {}
 
   read() {
@@ -116,6 +116,14 @@ class RouteDirectoryOptions {
         name,
       })),
     };
+  }
+}
+
+export class ListRequestFormAudienceOptions {
+  constructor(private readonly routes: ApprovalRoutes) {}
+
+  execute() {
+    return new RouteDirectoryOptions(this.routes.directory()).read();
   }
 }
 
