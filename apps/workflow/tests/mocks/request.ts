@@ -77,3 +77,13 @@ afterEach(() => {
     "WORKFLOW_REQUEST_SCOPES",
   );
 });
+
+export function deferred() {
+  let resolve: () => void = () => {
+    throw new Error("Promise not initialized.");
+  };
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}

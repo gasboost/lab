@@ -63,16 +63,21 @@ import {
   RetireRequestForm,
 } from "../application/requestForms";
 import {
+  ApproveRequest,
   CancelRequest,
   DeleteRequestDraft,
   DiscardRequestFile,
   DownloadRequestFile,
   GetRequest,
   ListAvailableRequestForms,
+  ListPendingApprovals,
   ListRequests,
   PrepareRequest,
+  RejectRequest,
+  ReplaceRequestApprover,
   RequestAccess,
   Requests,
+  ReturnRequest,
   SaveRequestDraft,
   SubmitRequest,
   UploadRequestFile,
@@ -102,6 +107,11 @@ import { type DB, db } from "./db";
 
 type Dependencies = {
   requests: Requests;
+  listPendingApprovals: ListPendingApprovals;
+  approveRequest: ApproveRequest;
+  rejectRequest: RejectRequest;
+  returnRequest: ReturnRequest;
+  replaceRequestApprover: ReplaceRequestApprover;
   listRequests: ListRequests;
   listAvailableRequestForms: ListAvailableRequestForms;
   prepareRequest: PrepareRequest;
@@ -202,6 +212,21 @@ container.register({
         () => new Date().toISOString(),
       ),
   ).scoped(),
+  listPendingApprovals: asFunction(
+    ({ requests }: Dependencies) => new ListPendingApprovals(requests),
+  ),
+  approveRequest: asFunction(
+    ({ requests }: Dependencies) => new ApproveRequest(requests),
+  ),
+  rejectRequest: asFunction(
+    ({ requests }: Dependencies) => new RejectRequest(requests),
+  ),
+  returnRequest: asFunction(
+    ({ requests }: Dependencies) => new ReturnRequest(requests),
+  ),
+  replaceRequestApprover: asFunction(
+    ({ requests }: Dependencies) => new ReplaceRequestApprover(requests),
+  ),
   listRequests: asFunction(
     ({ requests }: Dependencies) => new ListRequests(requests),
   ).scoped(),

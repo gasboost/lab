@@ -13,7 +13,13 @@ import {
   ApprovalRouteForm,
 } from "../domain/ApprovalRouteRules";
 import type { Employee } from "../domain/Employee";
-import { Request, RequestAudience, RequestError } from "../domain/Request";
+import {
+  type ApprovalDecision,
+  type ApprovalTarget,
+  Request,
+  RequestAudience,
+  RequestError,
+} from "../domain/Request";
 import type { ApprovalRoutes } from "./approvalRoutes";
 import type { OrganizationRepository } from "./organizations";
 import type { PreviewRequestForm } from "./requestForms";
@@ -86,6 +92,14 @@ export class RequestAccess {
       ))
     )
       return [];
+    if (
+      operation === "approvalList" ||
+      operation === "approvalRead" ||
+      operation === "approve" ||
+      operation === "reject" ||
+      operation === "return"
+    )
+      return [{ actor, kind: "approvalCandidate" }];
     const roles = await this.services.resolveRoles(actor);
     const grants = this.config.grants(roles, operation);
     const organizations = grants.some(({ kind }) => kind === "organizationTree")
@@ -191,6 +205,56 @@ export class Requests {
         "申請が見つかりませんでした。",
       );
     return { request, grant };
+  }
+
+  async readable(actor: string, id: string) {
+    this.requireActor(actor);
+    const [read, approvalRead] = await Promise.all([
+      this.access.grants(actor, "read"),
+      this.access.grants(actor, "approvalRead"),
+    ]);
+    const [request] = this.repository.find({
+      id,
+      grants: [...read, ...approvalRead],
+    });
+    if (!request)
+      throw new RequestError(
+        "REQUEST_NOT_FOUND",
+        "申請が見つかりませんでした。",
+      );
+    return request;
+  }
+
+  decide(
+    action: ApprovalDecision,
+    target: ApprovalTarget & { comment?: string },
+    actor: string,
+  ) {
+    return this.writes.execute(false, async () => {
+      this.requireActor(actor);
+      const grants = await this.access.grants(actor, action);
+      const [request] = this.repository.find({ id: target.id, grants });
+      if (!request)
+        throw new RequestError(
+          "REQUEST_NOT_PENDING",
+          "承認対象を確認できません。最新の状態を確認してください。",
+        );
+      const revision = this.newId();
+      request.decide(
+        action,
+        actor,
+        target,
+        revision,
+        this.now(),
+        target.comment,
+      );
+      this.repository.save(request, {
+        actor,
+        kind: "approvalWrite",
+        value: request.id,
+      });
+      return { id: request.id, revision };
+    });
   }
 
   published(formId: string) {
@@ -404,14 +468,15 @@ export class Requests {
   }
 }
 
-export class ListRequests {
+export class RequestSummary {
   constructor(private readonly requests: Requests) {}
 
-  async execute(actor: string) {
+  async read(actor: string, operation: "list" | "approvalList") {
     this.requests.requireActor(actor);
-    const [list, read] = await Promise.all([
-      this.requests.access.grants(actor, "list"),
+    const [list, read, approvalRead] = await Promise.all([
+      this.requests.access.grants(actor, operation),
       this.requests.access.grants(actor, "read"),
+      this.requests.access.grants(actor, "approvalRead"),
     ]);
     const applicants = new Map(
       this.requests.routes.employees
@@ -431,12 +496,13 @@ export class ListRequests {
             applicants.get(request.applicantId)?.name ??
             request.applicantId,
           canRead: Boolean(
-            this.requests.access.match(
-              read,
-              request.applicantId,
-              request.createdBy,
-              applicants.get(request.applicantId),
-            ),
+            (approvalRead.length && request.approvalTarget(actor)) ||
+              this.requests.access.match(
+                read,
+                request.applicantId,
+                request.createdBy,
+                applicants.get(request.applicantId),
+              ),
           ),
           updatedAt: state.updatedAt,
           status: request.status,
@@ -445,6 +511,22 @@ export class ListRequests {
         };
       })
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+}
+
+export class ListRequests {
+  constructor(private readonly requests: Requests) {}
+
+  execute(actor: string) {
+    return new RequestSummary(this.requests).read(actor, "list");
+  }
+}
+
+export class ListPendingApprovals {
+  constructor(private readonly requests: Requests) {}
+
+  execute(actor: string) {
+    return new RequestSummary(this.requests).read(actor, "approvalList");
   }
 }
 
@@ -535,11 +617,58 @@ export class GetRequest {
   constructor(private readonly requests: Requests) {}
 
   async execute(id: string, actor: string) {
-    const { request } = await this.requests.find(actor, "read", id);
+    const request = await this.requests.readable(actor, id);
     const applicant = this.requests.routes.employees.find({
       userId: request.applicantId,
     })[0];
-    const { fieldTypes, ...state } = request.state;
+    const { fieldTypes, history, ...state } = request.state;
+    const approvalTarget = request.approvalTarget(actor);
+    const decisions = approvalTarget
+      ? await Promise.all(
+          (["approve", "reject", "return"] as const).map(async (action) =>
+            (await this.requests.access.grants(actor, action)).length
+              ? action
+              : null,
+          ),
+        )
+      : [];
+    const canReplace =
+      request.isInApproval &&
+      this.requests.access.match(
+        await this.requests.access.grants(actor, "replaceApprover"),
+        request.applicantId,
+        request.createdBy,
+        applicant,
+      );
+    const directory =
+      canReplace || history?.length
+        ? this.requests.routes.employees.find({})
+        : [];
+    const names = new Map(directory.map(({ userId, name }) => [userId, name]));
+    const replacements = canReplace
+      ? (state.submission?.steps.flatMap((step) =>
+          step.approvers.flatMap(({ id, name }) => {
+            const candidates = request.replacementOptions(
+              step.id,
+              id,
+              directory,
+            );
+            return candidates.length
+              ? [
+                  {
+                    stepId: step.id,
+                    from: id,
+                    fromName: name ?? names.get(id) ?? id,
+                    candidates: candidates.map(({ userId, name }) => ({
+                      id: userId,
+                      name,
+                    })),
+                  },
+                ]
+              : [];
+          }),
+        ) ?? [])
+      : [];
     const published =
       request.status === "draft"
         ? this.requests.published(request.formId)
@@ -589,6 +718,18 @@ export class GetRequest {
       status: request.status,
       approval: request.approval,
       ...state,
+      history: (history ?? []).map((entry) => ({
+        ...entry,
+        actorName: names.get(entry.actor) ?? entry.actor,
+        replacement: entry.replacement && {
+          ...entry.replacement,
+          fromName: names.get(entry.replacement.from) ?? entry.replacement.from,
+          toName: names.get(entry.replacement.to) ?? entry.replacement.to,
+        },
+      })),
+      approvalTarget,
+      decisions: decisions.filter((action) => action !== null),
+      replacements,
       input: carried,
       definition: state.submission?.snapshot.form ?? definition ?? null,
       context,
@@ -598,6 +739,7 @@ export class GetRequest {
       canCancel:
         request.status === "submitted" &&
         request.approval !== "approved" &&
+        request.approval !== "rejected" &&
         !state.cancellation &&
         actions[3],
     };
@@ -824,7 +966,7 @@ export class DownloadRequestFile {
   constructor(private readonly requests: Requests) {}
 
   async execute(id: string, fileId: string, actor: string) {
-    const { request } = await this.requests.find(actor, "read", id);
+    const request = await this.requests.readable(actor, id);
     const file = request.state.attachments.find(({ id }) => id === fileId);
     if (!file)
       throw new RequestError(
@@ -835,5 +977,76 @@ export class DownloadRequestFile {
       name: file.name,
       content: this.requests.files.download(id, fileId),
     };
+  }
+}
+
+export class ApproveRequest {
+  constructor(private readonly requests: Requests) {}
+
+  execute(input: ApprovalTarget & { comment?: string }, actor: string) {
+    return this.requests.decide("approve", input, actor);
+  }
+}
+
+export class RejectRequest {
+  constructor(private readonly requests: Requests) {}
+
+  execute(input: ApprovalTarget & { comment: string }, actor: string) {
+    return this.requests.decide("reject", input, actor);
+  }
+}
+
+export class ReturnRequest {
+  constructor(private readonly requests: Requests) {}
+
+  execute(input: ApprovalTarget & { comment: string }, actor: string) {
+    return this.requests.decide("return", input, actor);
+  }
+}
+
+export class ReplaceRequestApprover {
+  constructor(private readonly requests: Requests) {}
+
+  execute(
+    target: Target & {
+      stepId: string;
+      from: string;
+      to: string;
+      comment?: string;
+    },
+    actor: string,
+  ) {
+    return this.requests.writes.execute(false, async () => {
+      const { request } = await this.requests.find(
+        actor,
+        "replaceApprover",
+        target.id,
+      );
+      const [replacement] = this.requests.routes.employees.find({
+        userId: target.to,
+      });
+      if (!replacement)
+        throw new RequestError(
+          "REQUEST_REPLACEMENT_INVALID",
+          "この承認者には変更できません。",
+        );
+      const revision = this.requests.newId();
+      request.replaceApprover(
+        actor,
+        target,
+        replacement,
+        revision,
+        this.requests.now(),
+      );
+      // find checked the applicant scope under the same locks. Use the bound
+      // row grant so SheetORM's write-time RLS does not switch the active sheet
+      // while evaluating an employee lookup.
+      this.requests.repository.save(request, {
+        actor,
+        kind: "approvalWrite",
+        value: request.id,
+      });
+      return { id: request.id, revision };
+    });
   }
 }

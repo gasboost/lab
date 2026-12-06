@@ -7,17 +7,7 @@ import { db } from "../../src/backend/lib/db";
 import { sheetGateway, spreadsheetId } from "../../src/backend/lib/sheets";
 import { dispatch, field, step } from "../mocks/approvalRoute";
 import { installDrive } from "../mocks/drive";
-import { publish, requestFixture } from "../mocks/request";
-
-function deferred() {
-  let resolve: () => void = () => {
-    throw new Error("Promise not initialized.");
-  };
-  const promise = new Promise<void>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
+import { deferred, publish, requestFixture } from "../mocks/request";
 
 it("uploads on selection, authorizes only saved references, and preserves saved files until the database write succeeds", async () => {
   const { applicant, manager, outsider } = await requestFixture();

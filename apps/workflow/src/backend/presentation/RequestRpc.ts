@@ -29,6 +29,19 @@ const upload = z.strictObject({
   }),
 });
 const discard = z.strictObject({ target: draft, fileId: z.string().min(1) });
+const approval = lookup.extend({
+  submissionId: z.uuid().or(z.iso.datetime()),
+  stepId: z.uuid(),
+  assignment: z.uuid(),
+  comment: z.string().trim().optional(),
+});
+const mandatoryComment = approval.extend({ comment: z.string().trim().min(1) });
+const replacement = revision.extend({
+  stepId: z.uuid(),
+  from: z.uuid(),
+  to: z.uuid(),
+  comment: z.string().trim().optional(),
+});
 const download = lookup.extend({ fileId: z.string().min(1) });
 
 class RequestInput {
@@ -66,6 +79,76 @@ export const authorizeDraftTarget: AppsScriptMiddleware<ManagementState> = (
     next,
   );
 };
+
+export const authorizeRequestDetail: AppsScriptMiddleware<
+  ManagementState
+> = async (context, next) => {
+  const services = context.state
+    .get("container")
+    .resolve("authorizationServices");
+  const auth = services.requestAuthorization;
+  const actor = context.state.get("session").userId;
+  const requirement = (await auth.can(actor, requestPermissions.approvalRead))
+    ? requestPermissions.approvalRead
+    : requestPermissions.read;
+  return authorization(auth, requirement)(context, next);
+};
+
+export function listPendingApprovals(_input: undefined, context: Context) {
+  return context.state
+    .get("container")
+    .resolve("listPendingApprovals")
+    .execute(context.state.get("session").userId);
+}
+
+export function approveRequest(
+  input: z.input<typeof approval>,
+  context: Context,
+) {
+  return context.state
+    .get("container")
+    .resolve("approveRequest")
+    .execute(parse.parse(approval, input), context.state.get("session").userId);
+}
+
+export function rejectRequest(
+  input: z.input<typeof mandatoryComment>,
+  context: Context,
+) {
+  return context.state
+    .get("container")
+    .resolve("rejectRequest")
+    .execute(
+      parse.parse(mandatoryComment, input),
+      context.state.get("session").userId,
+    );
+}
+
+export function returnRequest(
+  input: z.input<typeof mandatoryComment>,
+  context: Context,
+) {
+  return context.state
+    .get("container")
+    .resolve("returnRequest")
+    .execute(
+      parse.parse(mandatoryComment, input),
+      context.state.get("session").userId,
+    );
+}
+
+export function replaceRequestApprover(
+  input: z.input<typeof replacement>,
+  context: Context,
+) {
+  return context.state
+    .get("container")
+    .resolve("replaceRequestApprover")
+    .execute(
+      parse.parse(replacement, input),
+      context.state.get("session").userId,
+    );
+}
 
 export function listRequests(_input: undefined, context: Context) {
   return context.state

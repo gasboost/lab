@@ -90,6 +90,20 @@ it("skips the applicant individually, satisfies OR, and keeps subsequent AND app
     { status: "waiting", approvers: [{ id: next, status: "waiting" }] },
   ]);
   expect(request.state.submission?.snapshot).toEqual(snapshot);
+  const target = request.approvalTarget(approver);
+  if (!target) throw new Error("Expected pending approver.");
+  expect(request.approvalTarget(applicant)).toBeNull();
+  expect(request.approvalTarget(next)).toBeNull();
+  request.decide("approve", approver, target, id(), at);
+  const following = request.approvalTarget(next);
+  if (!following) throw new Error("Expected next step to start.");
+  expect(() => request.decide("approve", approver, target, id(), at)).toThrow(
+    "承認対象が更新",
+  );
+  request.decide("reject", next, following, id(), at, "要件に合わない");
+  expect(request.approval).toBe("rejected");
+  expect(request.approvalTarget(next)).toBeNull();
+  expect(request.state.submission?.snapshot).toEqual(snapshot);
   expect(() =>
     request.submit(applicant, id(), at, { values: {}, rows: {} }, [], snapshot),
   ).toThrow("下書きのみ");

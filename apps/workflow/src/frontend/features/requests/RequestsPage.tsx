@@ -14,6 +14,7 @@ import type { AppType } from "../../../backend/main";
 import { policy, requestPermissions } from "../../../shared/policy";
 import type { FormField } from "../../../shared/requestForm";
 import type { RequestInputs } from "../../../shared/requestInputs";
+import { RequestApprovalActions } from "./RequestApprovalActions";
 import { RequestEditor } from "./RequestEditor";
 
 type Detail = AppType["getRequest"]["result"];
@@ -23,7 +24,22 @@ const approvalLabels = {
   pending: "承認待ち",
   approved: "承認完了",
   skipped: "スキップ",
-  rejected: "却下",
+  rejected: "否認",
+};
+const historyLabels = {
+  submit: "提出",
+  resubmit: "再提出",
+  approve: "承認",
+  reject: "否認",
+  return: "差し戻し",
+  replaceApprover: "承認者変更",
+  cancel: "取り消し",
+};
+const skipLabels = {
+  condition: "条件不成立",
+  applicant: "申請者本人",
+  previouslyApproved: "前段で承認済み",
+  orSatisfied: "OR成立",
 };
 const formChoice = z.object({
   formId: z.string(),
@@ -41,21 +57,32 @@ export function RequestsPage() {
     user?.data.isEmployee &&
       policy.can(user.data.permissions, requestPermissions.create),
   );
+  const canListApprovals = Boolean(
+    user?.data.isEmployee &&
+      policy.can(user.data.permissions, requestPermissions.approvalList),
+  );
   const canRead = Boolean(
     user?.data.isEmployee &&
-      policy.can(user.data.permissions, requestPermissions.read),
+      (policy.can(user.data.permissions, requestPermissions.read) ||
+        policy.can(user.data.permissions, requestPermissions.approvalRead)),
   );
   const queryClient = useQueryClient();
   const [id, setId] = useState<string | null>(null);
   const [selectedForm, setSelectedForm] = useState<Available | null>(null);
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState("");
+  const [conflict, setConflict] = useState("");
   const [cleanupFailed, setCleanupFailed] = useState(false);
   const key = ["workflow-requests", user?.id];
   const list = useQuery({
     queryKey: [...key, "list"],
     enabled: canList,
     queryFn: () => client.listRequests(),
+  });
+  const approvals = useQuery({
+    queryKey: [...key, "approval-list"],
+    enabled: canListApprovals,
+    queryFn: () => client.listPendingApprovals(),
   });
   const available = useQuery({
     queryKey: [...key, "forms"],
@@ -80,6 +107,7 @@ export function RequestsPage() {
   function finish(requestId: string | null, message: string, failed = false) {
     setEditing(false);
     setNotice(message);
+    setConflict("");
     setCleanupFailed(failed);
     setId(canRead ? requestId : null);
     setSelectedForm(null);
@@ -87,17 +115,33 @@ export function RequestsPage() {
     void queryClient.invalidateQueries({ queryKey: key });
   }
 
+  function open(requestId: string) {
+    setConflict("");
+    setNotice("");
+    setId(requestId);
+  }
+
+  function refresh(error: Error) {
+    setConflict(error.message);
+    void queryClient.invalidateQueries({ queryKey: key });
+  }
+
   return (
     <div className="space-y-6">
       <h1 className="text-3xl font-semibold">申請</h1>
       {notice && <p role="status">{notice}</p>}
+      {conflict && (
+        <Alert role="alert" variant="destructive">
+          {conflict}
+        </Alert>
+      )}
       {cleanupFailed && (
         <Alert variant="destructive">
           申請の更新は完了しました。一部の添付ファイルを Drive
           から削除できませんでした。
         </Alert>
       )}
-      {[list, available, detail, prepare].map(
+      {[list, approvals, available, detail, prepare].map(
         ({ error }) =>
           error && (
             <Alert key={error.message} variant="destructive" role="alert">
@@ -106,6 +150,7 @@ export function RequestsPage() {
           ),
       )}
       {(list.isFetching ||
+        approvals.isFetching ||
         available.isFetching ||
         detail.isFetching ||
         prepare.isPending) && <p role="status">読み込み中…</p>}
@@ -120,7 +165,7 @@ export function RequestsPage() {
             setSelectedForm(null);
           }}
         />
-      ) : detail.data ? (
+      ) : detail.data && !detail.isError ? (
         editing && detail.data.definition && detail.data.context ? (
           <RequestEditor
             key={detail.data.revision}
@@ -142,6 +187,7 @@ export function RequestsPage() {
             onEdit={() => setEditing(true)}
             onClose={() => setId(null)}
             onFinished={finish}
+            onError={refresh}
           />
         )
       ) : (
@@ -219,6 +265,44 @@ export function RequestsPage() {
               </Card>
             </Can>
           )}
+          {canListApprovals && (
+            <Can requirement={requestPermissions.approvalList}>
+              <Card>
+                <CardHeader>
+                  <CardTitle>
+                    <h2>承認待ち一覧</h2>
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  {approvals.data?.length === 0 && (
+                    <p>承認待ちの申請はありません。</p>
+                  )}
+                  <ul className="divide-y">
+                    {approvals.data?.map((item) => (
+                      <li
+                        key={item.id}
+                        className="flex flex-wrap items-center justify-between gap-2 py-3"
+                      >
+                        <div>
+                          <p className="font-medium">{item.title}</p>
+                          <p className="text-sm">{item.applicantName}</p>
+                        </div>
+                        {canRead && item.canRead && (
+                          <Button
+                            variant="outline"
+                            onClick={() => open(item.id)}
+                            aria-label={`${item.title}の承認対象詳細を開く`}
+                          >
+                            詳細
+                          </Button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </CardContent>
+              </Card>
+            </Can>
+          )}
           {canList && (
             <Can requirement={requestPermissions.list}>
               <Card>
@@ -245,13 +329,15 @@ export function RequestsPage() {
                                 ? "下書き"
                                 : item.approval === "approved"
                                   ? "承認完了"
-                                  : "提出済み"}
+                                  : item.approval === "rejected"
+                                    ? "否認"
+                                    : "提出済み"}
                           </p>
                         </div>
                         {canRead && item.canRead && (
                           <Button
                             variant="outline"
-                            onClick={() => setId(item.id)}
+                            onClick={() => open(item.id)}
                             aria-label={`${item.title}の詳細を開く`}
                           >
                             詳細
@@ -275,11 +361,13 @@ function RequestDetail({
   onEdit,
   onClose,
   onFinished,
+  onError,
 }: {
   detail: Detail;
   onEdit: () => void;
   onClose: () => void;
   onFinished: (id: string | null, notice: string, failed?: boolean) => void;
+  onError: (error: Error) => void;
 }) {
   const [confirm, setConfirm] = useState<"cancel" | "delete" | null>(null);
   const form = useForm({
@@ -314,6 +402,7 @@ function RequestDetail({
       };
     },
     onSuccess: ({ id, notice, failed }) => onFinished(id, notice, failed),
+    onError,
   });
   const download = useMutation({
     mutationFn: (fileId: string) =>
@@ -405,7 +494,9 @@ function RequestDetail({
                   ? "下書き"
                   : detail.approval === "approved"
                     ? "承認完了"
-                    : "提出済み"}
+                    : detail.approval === "rejected"
+                      ? "否認"
+                      : "提出済み"}
             </dd>
           </div>
           {detail.submission && (
@@ -457,16 +548,18 @@ function RequestDetail({
                 return (
                   <li key={step.id}>
                     {evaluation?.name} · {approvalLabels[step.status]}
+                    {step.reason && `（${skipLabels[step.reason]}）`}
                     {step.approvers.length > 0 && (
                       <ul className="ml-4 list-disc">
-                        {step.approvers.map(({ id, status }) => (
+                        {step.approvers.map(({ id, name, status, reason }) => (
                           <li key={id}>
-                            {
+                            {name ??
                               evaluation?.approvers.find(
                                 (person) => person.id === id,
-                              )?.name
-                            }{" "}
+                              )?.name ??
+                              id}{" "}
                             · {approvalLabels[status]}
+                            {reason && `（${skipLabels[reason]}）`}
                           </li>
                         ))}
                       </ul>
@@ -477,11 +570,40 @@ function RequestDetail({
             </ol>
           </section>
         )}
-        {action.error && (
-          <Alert role="alert" variant="destructive">
-            {action.error.message}
-          </Alert>
+        {detail.history?.length > 0 && (
+          <section>
+            <h3 className="font-medium">操作履歴</h3>
+            <ol className="mt-2 space-y-2">
+              {detail.history.map(
+                ({ id, action, actorName, at, replacement, comment }) => (
+                  <li key={id}>
+                    <div>
+                      {historyLabels[action]} · {actorName} ·{" "}
+                      <time dateTime={at}>
+                        {new Date(at).toLocaleString("ja-JP")}
+                      </time>
+                    </div>
+                    {replacement && (
+                      <p>
+                        {replacement.fromName} → {replacement.toName}
+                      </p>
+                    )}
+                    {comment && (
+                      <p className="whitespace-pre-wrap break-words">
+                        {comment}
+                      </p>
+                    )}
+                  </li>
+                ),
+              )}
+            </ol>
+          </section>
         )}
+        <RequestApprovalActions
+          detail={detail}
+          onFinished={onFinished}
+          onError={onError}
+        />
         {download.error && (
           <Alert role="alert" variant="destructive">
             {download.error.message}

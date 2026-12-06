@@ -617,6 +617,11 @@ describe("Organization management RPCs", () => {
         "requests:delete",
         "requests:submit",
         "requests:cancel",
+        "requests:approvalList",
+        "requests:approvalRead",
+        "requests:approve",
+        "requests:reject",
+        "requests:return",
       ],
     });
     expect(user.id).toBe(managerUserId);

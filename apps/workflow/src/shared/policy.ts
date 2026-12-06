@@ -38,14 +38,33 @@ export const requestPermissions = {
   submit: { requests: ["submit"] },
   proxy: { requests: ["proxy"] },
   cancel: { requests: ["cancel"] },
+  approvalList: { requests: ["approvalList"] },
+  approvalRead: { requests: ["approvalRead"] },
+  approve: { requests: ["approve"] },
+  reject: { requests: ["reject"] },
+  return: { requests: ["return"] },
+  replaceApprover: { requests: ["replaceApprover"] },
 } as const;
 export type RequestOperation = keyof typeof requestPermissions;
 export const employeeRole = "社員";
 const employeeRequests = {
-  requests: ["list", "read", "create", "edit", "delete", "submit", "cancel"],
+  requests: [
+    "list",
+    "read",
+    "create",
+    "edit",
+    "delete",
+    "submit",
+    "cancel",
+    "approvalList",
+    "approvalRead",
+    "approve",
+    "reject",
+    "return",
+  ],
 } as const;
 const allRequests = {
-  requests: [...employeeRequests.requests, "proxy"],
+  requests: [...employeeRequests.requests, "proxy", "replaceApprover"],
 } as const;
 
 const masterManagement = {

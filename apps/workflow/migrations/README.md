@@ -76,10 +76,18 @@ Apps Script のスクリプトプロパティ `WORKFLOW_REQUEST_ATTACHMENTS_FOLD
 }
 ```
 
-操作名は `list`、`read`、`create`、`edit`、`delete`、`submit`、`proxy`、`cancel` です。範囲には `own`（本人）、`creator`（代理作成者）、`all`（全社員）、`employee`（社員）、`organization`（組織）、`organizationTree`（指定組織の配下）、`office`（拠点）、`position`（役職）を指定できます。社員・組織・配下組織・拠点・役職には対象の UUID を `value` に指定します。フォームの公開範囲と代理可否は申請フォーム管理で設定し、公開時に反映します。
+操作名は `list`、`read`、`create`、`edit`、`delete`、`submit`、`proxy`、`cancel`、`replaceApprover` です。範囲には `own`（本人）、`creator`（代理作成者）、`all`（全社員）、`employee`（社員）、`organization`（組織）、`organizationTree`（指定組織の配下）、`office`（拠点）、`position`（役職）を指定できます。社員・組織・配下組織・拠点・役職には対象の UUID を `value` に指定します。フォームの公開範囲と代理可否は申請フォーム管理で設定し、公開時に反映します。
+
+### 承認権限と対象範囲
+
+承認に使う権限は、承認待ち一覧の `requests:approvalList`、承認対象詳細・添付の `requests:approvalRead`、承認の `requests:approve`、否認の `requests:reject`、差し戻しの `requests:return`、承認者変更の `requests:replaceApprover` です。最初の5権限は `社員` ロールに付与され、現在本人が承認待ちの申請に適用されます。個別ユーザーへの許可・拒否は権限ごとに設定できます。
+
+`requests:replaceApprover` は `管理者` と `総務担当者` に付与されます。対象範囲の既定値は空です。利用する環境では `WORKFLOW_REQUEST_SCOPES` の対象ロールに `replaceApprover` の範囲を設定し、対象申請を画面から開けるように既存の `list` と `read` の範囲も設定します。
 
 ### 申請データの扱い
 
 公開済みフォームが変わった下書きは、開き直すと互換性のある入力と明細IDを引き継ぎます。保存・提出で送信した項目が現行定義に存在しない場合は入力エラーになり、下書きの開き直しが必要です。申請の保存容量に収まらない初期明細数ではフォームを公開できません。
 
-初期承認状態は申請内の `steps` と各ステップの `approvers` に保存します。今回の内部表現では、条件不成立のステップを `condition`、申請者本人を `applicant`、OR成立により不要となる残りの承認者を `orSatisfied` と記録します。個人状態や理由コードを後続の手動承認にも使用するかは未合意です。
+初期承認状態は申請内の `steps` と各ステップの `approvers` に保存します。条件不成立のステップを `condition`、申請者本人を `applicant`、前段で承認済みの社員を `previouslyApproved`、OR成立により不要となる残りの承認者を `orSatisfied` と記録します。
+
+操作履歴は申請と同じ行に保存します。既存申請では、この機能の導入後に実行した操作から履歴に記録します。容量を超える更新はエラーを返し、既存の状態と履歴を保持します。
