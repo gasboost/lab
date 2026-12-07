@@ -1,5 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
+import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { Can } from "@/components/Guard";
@@ -61,28 +62,38 @@ export function RequestApprovalActions({
     resolver: zodResolver(formSchema),
     defaultValues: { action: "", comment: "", slot: "", to: "" },
   });
+  const [confirmation, setConfirmation] = useState<Detail | null>(null);
   const action = form.watch("action");
-  const options = detail.replacements ?? [];
+  const options = confirmation?.replacements ?? [];
   const current = options.find(
     ({ stepId, from }) => `${stepId}/${from}` === form.watch("slot"),
   );
   const mutation = useMutation({
-    mutationFn: async (data: z.output<typeof formSchema>) => {
+    mutationFn: async ({
+      data,
+      confirmed,
+    }: {
+      data: z.output<typeof formSchema>;
+      confirmed: Detail;
+    }) => {
       if (!data.action) return null;
       if (data.action === "replaceApprover") {
-        if (!current || !data.to) return null;
+        const slot = confirmed.replacements.find(
+          ({ stepId, from }) => `${stepId}/${from}` === data.slot,
+        );
+        if (!slot || !data.to) return null;
         await client.replaceRequestApprover({
-          id: detail.id,
-          revision: detail.revision,
-          stepId: current.stepId,
-          from: current.from,
+          id: confirmed.id,
+          revision: confirmed.revision,
+          stepId: slot.stepId,
+          from: slot.from,
           to: data.to,
           comment: data.comment || undefined,
         });
-        return { id: detail.id, message: "承認者を変更しました。" };
+        return { id: confirmed.id, message: "承認者を変更しました。" };
       }
-      if (!detail.approvalTarget) return null;
-      const input = { ...detail.approvalTarget, comment: data.comment };
+      if (!confirmed.approvalTarget) return null;
+      const input = { ...confirmed.approvalTarget, comment: data.comment };
       if (data.action === "approve") await client.approveRequest(input);
       if (data.action === "reject") await client.rejectRequest(input);
       if (data.action === "return") await client.returnRequest(input);
@@ -97,8 +108,14 @@ export function RequestApprovalActions({
     onSuccess: (result) => {
       if (result) onFinished(result.id, result.message);
     },
-    onError,
+    onError: (error) => onError(error),
   });
+
+  function openConfirmation(action: keyof typeof labels) {
+    // A refetch can replace the submitted round or assignment while the form is open.
+    setConfirmation(detail);
+    form.reset({ action, comment: "", slot: "", to: "" });
+  }
 
   return (
     <>
@@ -108,35 +125,30 @@ export function RequestApprovalActions({
             <Button
               variant="outline"
               disabled={mutation.isPending}
-              onClick={() => form.reset({ action: decision, comment: "" })}
+              onClick={() => openConfirmation(decision)}
             >
               {labels[decision]}
             </Button>
           </Can>
         ))}
-        {options.length > 0 && (
+        {detail.replacements.length > 0 && (
           <Can requirement={requestPermissions.replaceApprover}>
             <Button
               variant="outline"
               disabled={mutation.isPending}
-              onClick={() =>
-                form.reset({
-                  action: "replaceApprover",
-                  comment: "",
-                  slot: "",
-                  to: "",
-                })
-              }
+              onClick={() => openConfirmation("replaceApprover")}
             >
               承認者変更
             </Button>
           </Can>
         )}
       </div>
-      {action && (
+      {confirmation && action && (
         <form
           className="space-y-3 rounded-md border p-4"
-          onSubmit={form.handleSubmit((data) => mutation.mutate(data))}
+          onSubmit={form.handleSubmit((data) =>
+            mutation.mutate({ data, confirmed: confirmation }),
+          )}
         >
           <p>{labels[action]}を確定しますか？</p>
           {action === "replaceApprover" && (
@@ -156,7 +168,7 @@ export function RequestApprovalActions({
                       value={`${stepId}/${from}`}
                     >
                       {
-                        detail.submission?.snapshot.evaluation.steps.find(
+                        confirmation.submission?.snapshot.evaluation.steps.find(
                           ({ id }) => id === stepId,
                         )?.name
                       }{" "}
@@ -210,7 +222,7 @@ export function RequestApprovalActions({
               type="button"
               variant="ghost"
               disabled={mutation.isPending}
-              onClick={() => form.reset({ action: "", comment: "" })}
+              onClick={() => setConfirmation(null)}
             >
               戻る
             </Button>

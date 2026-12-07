@@ -1,15 +1,29 @@
 // @vitest-environment jsdom
 
 import { BootstrapProvider } from "@gasboost/bootstrap/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} from "@tanstack/react-query";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ComponentProps, ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { authorization } from "../../src/backend/lib/auth";
 import app from "../../src/backend/main";
 import { AuthApp } from "../../src/frontend/components/AuthApp";
-import { authStorage } from "../../src/frontend/lib/auth-rpc";
+import { AuthProvider } from "../../src/frontend/contexts/AuthContext";
+import { RequestApprovalActions } from "../../src/frontend/features/requests/RequestApprovalActions";
+import { authStorage, client } from "../../src/frontend/lib/auth-rpc";
 import { routes } from "../../src/shared/routes";
 import { dispatch, field, id, step } from "../mocks/approvalRoute";
 import { publish, requestFixture } from "../mocks/request";
@@ -27,7 +41,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function renderRequests(sessionId: string) {
+function renderRequests(sessionId: string, children: ReactNode = <AuthApp />) {
   const rpc = vi
     .spyOn(globalThis, "fetch")
     .mockImplementation(async (request, options) => {
@@ -52,7 +66,7 @@ function renderRequests(sessionId: string) {
     <MemoryRouter initialEntries={[routes.requests]}>
       <QueryClientProvider client={queryClient}>
         <BootstrapProvider initialState={{ initialized: true }}>
-          <AuthApp />
+          {children}
         </BootstrapProvider>
       </QueryClientProvider>
     </MemoryRouter>,
@@ -193,3 +207,194 @@ it("shows only authorized actions on a pending request, requires a return commen
   ).toBe(true);
   queryClient.clear();
 });
+
+// Keep the action component mounted while the query loads the new revision.
+function ApprovalDetail({
+  requestId,
+  noteId,
+  onError,
+  onFinished,
+}: Pick<
+  ComponentProps<typeof RequestApprovalActions>,
+  "onError" | "onFinished"
+> & {
+  requestId: string;
+  noteId: string;
+}) {
+  const { data } = useQuery({
+    queryKey: ["approval-confirmation", requestId],
+    queryFn: () => client.getRequest({ id: requestId }),
+  });
+  return (
+    data && (
+      <>
+        <p>{String(data.input.values[noteId])}</p>
+        <RequestApprovalActions
+          detail={data}
+          onError={onError}
+          onFinished={onFinished}
+        />
+      </>
+    )
+  );
+}
+
+it.each([
+  { label: "承認", rpc: "approveRequest", error: "REQUEST_APPROVAL_CHANGED" },
+  {
+    label: "承認者変更",
+    rpc: "replaceRequestApprover",
+    error: "STALE_REQUEST",
+  },
+])(
+  "binds $rpc to the confirmation opened before the detail refetched",
+  async ({ label, rpc: operation, error }) => {
+    const { applicant, manager, outsider, fixture } = await requestFixture();
+    const note = field("text", "用途");
+    const review = step("確認", [
+      { key: id(), kind: "employee", id: manager.userId },
+      { key: id(), kind: "employee", id: outsider.userId },
+    ]);
+    const { form } = await publish(
+      { name: "再提出", fields: [note] },
+      {
+        description: "",
+        steps: [review],
+      },
+      manager,
+    );
+    PropertiesService.getScriptProperties().setProperty(
+      "WORKFLOW_REQUEST_SCOPES",
+      JSON.stringify({
+        roles: { 総務担当者: { replaceApprover: [{ kind: "all" }] } },
+      }),
+    );
+    const { target } = await dispatch(
+      "prepareRequest",
+      { formId: form.id, applicantId: applicant.userId },
+      applicant.metadata,
+    );
+    const lookup = { id: target.id };
+    const original = await dispatch(
+      "submitRequest",
+      {
+        target,
+        input: { values: { [note.id]: "初回の内容" }, rows: {} },
+      },
+      applicant.metadata,
+    );
+    const originalTarget = (
+      await dispatch("getRequest", lookup, manager.metadata)
+    ).approvalTarget;
+    if (!originalTarget)
+      throw new Error("Expected the manager's original assignment.");
+
+    const detailKey = ["approval-confirmation", target.id];
+    const onError = vi.fn();
+    const onFinished = vi.fn();
+    const { rpc, queryClient } = renderRequests(
+      manager.sessionId,
+      <AuthProvider>
+        <ApprovalDetail
+          requestId={target.id}
+          noteId={note.id}
+          onError={onError}
+          onFinished={onFinished}
+        />
+      </AuthProvider>,
+    );
+    const user = userEvent.setup();
+    await screen.findByText("初回の内容");
+    await user.click(await screen.findByRole("button", { name: label }));
+    if (operation === "replaceRequestApprover") {
+      await user.selectOptions(
+        screen.getByRole("combobox", { name: "変更元の承認者" }),
+        `${review.id}/${outsider.userId}`,
+      );
+      await user.selectOptions(
+        screen.getByRole("combobox", { name: "変更先の社員" }),
+        fixture.chief.userId,
+      );
+    }
+
+    const otherTarget = (
+      await dispatch("getRequest", lookup, outsider.metadata)
+    ).approvalTarget;
+    if (!otherTarget)
+      throw new Error("Expected the other approver to be pending.");
+    const returned = await dispatch(
+      "returnRequest",
+      { ...otherTarget, comment: "更新してください" },
+      outsider.metadata,
+    );
+    const resubmitted = await dispatch(
+      "submitRequest",
+      {
+        target: returned,
+        input: { values: { [note.id]: "再提出の内容" }, rows: {} },
+      },
+      applicant.metadata,
+    );
+    const reassigned = await dispatch(
+      "replaceRequestApprover",
+      {
+        id: resubmitted.id,
+        revision: resubmitted.revision,
+        stepId: review.id,
+        from: manager.userId,
+        to: fixture.departmentManager.userId,
+      },
+      manager.metadata,
+    );
+    await dispatch(
+      "replaceRequestApprover",
+      {
+        ...reassigned,
+        stepId: review.id,
+        from: fixture.departmentManager.userId,
+        to: manager.userId,
+      },
+      manager.metadata,
+    );
+    const latest = await dispatch("getRequest", lookup, manager.metadata);
+    expect(latest.approvalTarget).not.toBeNull();
+    expect(latest.approvalTarget?.submissionId).not.toBe(
+      originalTarget.submissionId,
+    );
+    expect(latest.approvalTarget?.assignment).not.toBe(
+      originalTarget.assignment,
+    );
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: detailKey });
+    });
+    await screen.findByText("再提出の内容");
+
+    await user.click(screen.getByRole("button", { name: "確定" }));
+    await waitFor(() =>
+      expect(onError).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: expect.stringContaining(error),
+        }),
+      ),
+    );
+    const sent = rpc.mock.calls.find(([url]) =>
+      String(url).endsWith(`/${operation}`),
+    );
+    expect(JSON.parse(String(sent?.[1]?.body)).input).toMatchObject(
+      operation === "approveRequest"
+        ? originalTarget
+        : {
+            id: original.id,
+            revision: original.revision,
+            stepId: review.id,
+            from: outsider.userId,
+            to: fixture.chief.userId,
+          },
+    );
+    expect(onFinished).not.toHaveBeenCalled();
+    expect(await dispatch("getRequest", lookup, manager.metadata)).toEqual(
+      latest,
+    );
+    queryClient.clear();
+  },
+);
