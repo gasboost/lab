@@ -33,7 +33,9 @@ export class AppsScriptRequestAccessConfig implements RequestAccessConfig {
       (role) => configured.roles[role]?.[operation] ?? [],
     );
     const defaults: z.infer<typeof grants> =
-      operation === "proxy" ? [] : [{ kind: "own" }, { kind: "creator" }];
+      operation === "proxy" || operation === "replaceApprover"
+        ? []
+        : [{ kind: "own" }, { kind: "creator" }];
     return [...scopes, ...(configured.permissions[operation] ?? defaults)].map(
       (grant) => ({ ...grant, actor: "" }),
     );

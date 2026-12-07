@@ -234,6 +234,26 @@ const app = new AppsScript()
     preloadRequestList,
     requestAuthorization(requestPermissions.list),
   ])
+  .call("listPendingApprovals", requestRpc.listPendingApprovals, [
+    preloadRequestList,
+    requestAuthorization(requestPermissions.approvalList),
+  ])
+  .call("approveRequest", requestRpc.approveRequest, [
+    preloadFormWrite,
+    requestAuthorization(requestPermissions.approve),
+  ])
+  .call("rejectRequest", requestRpc.rejectRequest, [
+    preloadFormWrite,
+    requestAuthorization(requestPermissions.reject),
+  ])
+  .call("returnRequest", requestRpc.returnRequest, [
+    preloadFormWrite,
+    requestAuthorization(requestPermissions.return),
+  ])
+  .call("replaceRequestApprover", requestRpc.replaceRequestApprover, [
+    preloadFormWrite,
+    requestAuthorization(requestPermissions.replaceApprover),
+  ])
   .call("listAvailableRequestForms", requestRpc.listAvailableRequestForms, [
     preloadRequestForms,
     requestAuthorization(requestPermissions.create),
@@ -244,7 +264,7 @@ const app = new AppsScript()
   ])
   .call("getRequest", requestRpc.getRequest, [
     preloadRequestDetail,
-    requestAuthorization(requestPermissions.read),
+    requestRpc.authorizeRequestDetail,
   ])
   .call("saveRequestDraft", requestRpc.saveRequestDraft, [
     preloadFormWrite,
@@ -272,7 +292,7 @@ const app = new AppsScript()
   ])
   .call("downloadRequestFile", requestRpc.downloadRequestFile, [
     preloadRequestList,
-    requestAuthorization(requestPermissions.read),
+    requestRpc.authorizeRequestDetail,
   ])
   .call("listApprovalRoutes", listApprovalRoutes, [
     preloadRouteList,

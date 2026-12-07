@@ -27,6 +27,19 @@ const isApplicant = eq(
   column(employeeTable, "userId"),
   outerColumn(requestTable, "applicantId"),
 );
+const activeActor = exists(
+  employeeTable,
+  and(
+    eq(column(employeeTable, "userId"), actor),
+    eq(column(employeeTable, "status"), literal("active")),
+  ),
+);
+// Approver membership lives in the atomic JSON payload. The repository filters
+// approval candidates by the authenticated employee before returning any aggregate.
+const approvalWrite = and(
+  eq(kind, literal("approvalWrite")),
+  eq(column(requestTable, "id"), value),
+);
 const withinScope = or(
   eq(kind, literal("all")),
   and(eq(kind, literal("own")), eq(applicant, actor)),
@@ -63,10 +76,14 @@ export const requestSecurity = new RowLevelSecurity({
   select: {
     using: or(
       withinScope,
+      and(eq(kind, literal("approvalCandidate")), activeActor),
       and(eq(kind, literal("reservation")), eq(creator, actor)),
     ),
   },
   insert: { check: and(withinScope, eq(creator, actor)) },
-  update: { using: withinScope, check: withinScope },
+  update: {
+    using: or(withinScope, approvalWrite),
+    check: or(withinScope, approvalWrite),
+  },
   delete: { using: withinScope },
 });

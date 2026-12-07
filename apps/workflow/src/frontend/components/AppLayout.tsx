@@ -73,7 +73,11 @@ export function AppLayout() {
           </NavLink>
           {user?.data.isEmployee &&
             (policy.can(user.data.permissions, requestPermissions.list) ||
-              policy.can(user.data.permissions, requestPermissions.create)) && (
+              policy.can(user.data.permissions, requestPermissions.create) ||
+              policy.can(
+                user.data.permissions,
+                requestPermissions.approvalList,
+              )) && (
               <NavLink to={routes.requests} className={navItem}>
                 <ClipboardList className="size-4" aria-hidden="true" />
                 申請

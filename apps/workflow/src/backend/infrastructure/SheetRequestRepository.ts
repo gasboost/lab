@@ -29,17 +29,20 @@ export class SheetRequestRepository implements RequestRepository {
           const payload = requestPayloadColumns
             .map((key) => record[key].slice(1))
             .join("");
-          found.set(
+          const request = new Request(
             record.id,
-            new Request(
-              record.id,
-              record.formId,
-              record.applicantId,
-              record.createdBy,
-              record.createdAt,
-              JSON.parse(payload),
-            ),
+            record.formId,
+            record.applicantId,
+            record.createdBy,
+            record.createdAt,
+            JSON.parse(payload),
           );
+          if (
+            grant.kind === "approvalCandidate" &&
+            !request.approvalTarget(grant.actor)
+          )
+            continue;
+          found.set(record.id, request);
         }
       }
     } finally {
